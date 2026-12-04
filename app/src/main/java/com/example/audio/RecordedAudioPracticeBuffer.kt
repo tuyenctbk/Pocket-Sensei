@@ -7,11 +7,13 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +106,8 @@ class RecordedAudioPracticeBuffer(
                         break
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (se: SecurityException) {
                 Log.w(TAG, "Microphone permission missing for PCM recording", se)
                 isRecordingFlag.set(false)
@@ -183,13 +187,15 @@ class RecordedAudioPracticeBuffer(
                     kotlinx.coroutines.delay(50L)
                     elapsed += 50L
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to play captured PCM sample", e)
             } finally {
                 isPlayingFlag.set(false)
                 runCatching { track?.stop() }
                 runCatching { track?.release() }
-                withContext(Dispatchers.Main) {
+                withContext(NonCancellable + Dispatchers.Main) {
                     onComplete()
                 }
             }
@@ -209,5 +215,6 @@ class RecordedAudioPracticeBuffer(
         playJob?.cancel()
         recordJob = null
         playJob = null
+        scope.cancel()
     }
 }

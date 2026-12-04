@@ -125,7 +125,8 @@ class VocabularyProgressRepository(
                 practiceMode = practiceMode,
                 practicedAt = nowMs,
                 nextReviewAt = schedule.nextReviewAtMs,
-                intervalDays = schedule.nextIntervalDays
+                intervalDays = schedule.nextIntervalDays,
+                attemptScore = clampedScore
             )
             wordDao.findById(existing.id) ?: existing
         } else {

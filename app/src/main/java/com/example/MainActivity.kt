@@ -20,12 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ai.AiSettingsManager
-import com.example.ai.UsageQuotaManager
-import com.example.analytics.EngagementManager
-import com.example.data.local.SenseiLocalDatabase
-import com.example.data.repository.SenseiRepository
-import com.example.donation.DonationBillingManager
 import com.example.ui.MainViewModel
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
@@ -38,7 +32,6 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,54 +115,21 @@ fun PocketSenseiApp() {
     } else {
         val uid = currentUser?.uid ?: "guest_local"
         key(uid) {
-            val context = LocalContext.current
-            val repository = remember(uid) { SenseiRepository(context) }
-            val localDb = remember(uid) { SenseiLocalDatabase.getInstance(context) }
-            val firestoreDb = remember(isFirebaseInitialized) {
-                if (isFirebaseInitialized) {
-                    runCatching {
-                        FirebaseFirestore.getInstance(
-                            appContext.getString(R.string.firestore_database_id)
-                        )
-                    }.getOrNull()
-                } else {
-                    null
-                }
-            }
-            val usageQuotaManager = remember(uid) {
-                UsageQuotaManager(
-                    context = context,
-                    firestore = firestoreDb,
-                    currentUserIdProvider = {
-                        if (isFirebaseInitialized) Firebase.auth.currentUser?.uid else null
-                    }
-                )
-            }
-            val aiSettingsManager = remember(uid) { AiSettingsManager(context, usageQuotaManager) }
-            val engagementManager = remember(uid) { EngagementManager(context) }
-            val donationBillingManager = remember(uid) {
-                DonationBillingManager(context, engagementManager)
-            }
             val viewModel: MainViewModel = viewModel(
                 key = uid,
-                factory = MainViewModel.provideFactory(
-                    repository = repository,
-                    engagementManager = engagementManager,
-                    donationBillingManager = donationBillingManager,
-                    aiSettingsManager = aiSettingsManager,
-                    cacheDao = localDb.cachedEvaluationDao(),
-                    appContext = appContext,
-                    customPhraseDao = localDb.customPhraseDao(),
-                    customScenarioDao = localDb.customScenarioDao()
-                )
+                factory = remember(appContext, isFirebaseInitialized) {
+                    MainViewModel.provideAppFactory(
+                        appContext = appContext,
+                        isFirebaseInitialized = isFirebaseInitialized
+                    )
+                }
             )
             val isActiveSupporter by viewModel.isActiveSupporter.collectAsState()
             LaunchedEffect(uid, currentUser, isActiveSupporter) {
-                usageQuotaManager.updateAuthStatus(
+                viewModel.updateAuthAndProStatus(
                     isSignedIn = currentUser != null,
                     isPro = isActiveSupporter
                 )
-                aiSettingsManager.refreshSettings()
             }
             LaunchedEffect(onboardingJustCompleted, pendingOnboardingLanguage) {
                 if (onboardingJustCompleted) {

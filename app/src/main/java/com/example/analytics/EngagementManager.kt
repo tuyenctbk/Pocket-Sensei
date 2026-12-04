@@ -12,6 +12,7 @@ import com.example.data.local.SenseiLocalDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -615,5 +616,9 @@ class EngagementManager(
             todayDay = todayDay,
             storedFreezes = prefs.getInt(KEY_STREAK_FREEZES, 0)
         )
+    }
+
+    fun destroy() {
+        scope.cancel()
     }
 }

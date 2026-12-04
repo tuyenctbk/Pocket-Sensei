@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 
 private const val TAG = "DonationBillingManager"
@@ -40,7 +41,7 @@ class DonationBillingManager(
     private var reconnectDelayMs = 1000L
     private var isDestroyed = false
 
-    private val cachedProductDetails = mutableMapOf<String, ProductDetails>()
+    private val cachedProductDetails = ConcurrentHashMap<String, ProductDetails>()
 
     private val _uiState = MutableStateFlow(
         DonationUiState(
@@ -206,8 +207,20 @@ class DonationBillingManager(
                         .setPurchaseToken(purchase.purchaseToken)
                         .build()
                     billingClient.acknowledgePurchase(ackParams) { ackResult ->
+                        if (isDestroyed) return@acknowledgePurchase
                         if (ackResult.responseCode == BillingClient.BillingResponseCode.OK) {
                             markSupporterUnlocked(purchase.products.firstOrNull().orEmpty())
+                        } else {
+                            val detail = ackResult.debugMessage.ifBlank {
+                                appContext.getString(R.string.billing_code_prefix, ackResult.responseCode)
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    isPurchasing = false,
+                                    statusMessage = appContext.getString(R.string.billing_error_fallback, detail),
+                                    isErrorStatus = true
+                                )
+                            }
                         }
                     }
                 } else {
@@ -265,37 +278,51 @@ class DonationBillingManager(
         engagementManager?.trackEvent("donation_play_clicked", "donation", mapOf("product_id" to productId))
 
         if (!billingClient.isReady) {
-            billingClient.startConnection(object : BillingClientStateListener {
-                override fun onBillingSetupFinished(billingResult: BillingResult) {
-                    if (isDestroyed) return
-                    if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        _uiState.update { it.copy(isBillingConnected = true) }
-                        queryAndLaunch(activity, productId)
-                    } else {
-                        val reason = billingResult.debugMessage.ifBlank {
-                            appContext.getString(R.string.billing_code_prefix, billingResult.responseCode)
+            try {
+                billingClient.startConnection(object : BillingClientStateListener {
+                    override fun onBillingSetupFinished(billingResult: BillingResult) {
+                        if (isDestroyed) return
+                        if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                            _uiState.update { it.copy(isBillingConnected = true) }
+                            queryAndLaunch(activity, productId)
+                        } else {
+                            val reason = billingResult.debugMessage.ifBlank {
+                                appContext.getString(R.string.billing_code_prefix, billingResult.responseCode)
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    isPurchasing = false,
+                                    statusMessage = appContext.getString(R.string.billing_store_unavailable, reason),
+                                    isErrorStatus = true
+                                )
+                            }
                         }
+                    }
+
+                    override fun onBillingServiceDisconnected() {
+                        if (isDestroyed) return
                         _uiState.update {
                             it.copy(
                                 isPurchasing = false,
-                                statusMessage = appContext.getString(R.string.billing_store_unavailable, reason),
+                                statusMessage = appContext.getString(R.string.billing_disconnected),
                                 isErrorStatus = true
                             )
                         }
                     }
+                })
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to start BillingClient connection for purchase", e)
+                _uiState.update {
+                    it.copy(
+                        isPurchasing = false,
+                        statusMessage = appContext.getString(
+                            R.string.billing_error_fallback,
+                            e.localizedMessage ?: appContext.getString(R.string.billing_service_unavailable)
+                        ),
+                        isErrorStatus = true
+                    )
                 }
-
-                override fun onBillingServiceDisconnected() {
-                    if (isDestroyed) return
-                    _uiState.update {
-                        it.copy(
-                            isPurchasing = false,
-                            statusMessage = appContext.getString(R.string.billing_disconnected),
-                            isErrorStatus = true
-                        )
-                    }
-                }
-            })
+            }
             return
         }
 
@@ -457,9 +484,7 @@ class DonationBillingManager(
     fun destroy() {
         isDestroyed = true
         mainHandler.removeCallbacksAndMessages(null)
-        if (billingClient.isReady) {
-            billingClient.endConnection()
-        }
+        runCatching { billingClient.endConnection() }
     }
 
     companion object {

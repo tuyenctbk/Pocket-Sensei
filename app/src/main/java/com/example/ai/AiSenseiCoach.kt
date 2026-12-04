@@ -548,12 +548,46 @@ class AiSenseiCoach(
                 throw IllegalStateException("BYOK Gemini error (${response.code})")
             }
             val root = JSONObject(raw)
-            return root.getJSONArray("candidates")
+            val parts = root.getJSONArray("candidates")
                 .getJSONObject(0)
                 .getJSONObject("content")
                 .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
+            var fallbackText: String? = null
+            var nonThoughtText: String? = null
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.has("text")) {
+                    val text = part.optString("text")
+                    if (text.isNotBlank()) {
+                        fallbackText = text
+                        if (!part.optBoolean("thought", false)) {
+                            nonThoughtText = text
+                        }
+                    }
+                }
+            }
+            return nonThoughtText ?: fallbackText
+                ?: throw IllegalStateException("BYOK Gemini returned no text part.")
+        }
+    }
+
+    private fun extractJsonObject(raw: String): String {
+        val trimmed = raw.trim()
+        val unfenced = if (trimmed.startsWith("```")) {
+            trimmed.removePrefix("```json")
+                .removePrefix("```JSON")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+        } else {
+            trimmed
+        }
+        val firstBrace = unfenced.indexOf('{')
+        val lastBrace = unfenced.lastIndexOf('}')
+        return if (firstBrace >= 0 && lastBrace > firstBrace) {
+            unfenced.substring(firstBrace, lastBrace + 1)
+        } else {
+            unfenced
         }
     }
 
@@ -562,7 +596,7 @@ class AiSenseiCoach(
         promptOrWord: String,
         engineSource: String
     ): PronunciationResult {
-        val json = JSONObject(jsonText)
+        val json = JSONObject(extractJsonObject(jsonText))
         val mispronouncedArray = json.optJSONArray("mispronouncedParts") ?: JSONArray()
         val mispronounced = (0 until mispronouncedArray.length()).map { mispronouncedArray.getString(it) }
 
@@ -614,7 +648,7 @@ class AiSenseiCoach(
     }
 
     private fun parseRoleplayJson(jsonText: String): RoleplayTurn {
-        val json = JSONObject(jsonText)
+        val json = JSONObject(extractJsonObject(jsonText))
         val suggestionsArray = json.optJSONArray("suggestedUserReplies") ?: JSONArray()
         val suggestions = (0 until suggestionsArray.length()).map { suggestionsArray.getString(it) }
 
@@ -724,7 +758,7 @@ class AiSenseiCoach(
         language: String,
         usedByokCloud: Boolean
     ): GeneratedTopicPack {
-        val root = JSONObject(rawJson)
+        val root = JSONObject(extractJsonObject(rawJson))
         val arr = root.optJSONArray("phrases") ?: JSONArray()
         val parsedPhrases = (0 until arr.length()).mapNotNull { idx ->
             val item = arr.optJSONObject(idx) ?: return@mapNotNull null

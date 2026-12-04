@@ -358,19 +358,21 @@ class SenseiRepository(
     ): Result<String> {
         val masteryInt = masteryLevelForScore(pronunciationScore.toInt())
         val existingLocal = localDao?.findByWordAndLanguage(word, language)
+        val clampedAttemptScore = pronunciationScore.toInt().coerceIn(0, 100)
         val effectiveMastery = maxOf(existingLocal?.masteryLevel ?: 1, masteryInt)
-        val effectiveScore = maxOf(existingLocal?.pronunciationScore ?: 0, pronunciationScore.toInt().coerceIn(0, 100))
+        val effectiveScore = maxOf(existingLocal?.pronunciationScore ?: 0, clampedAttemptScore)
+        val newlyMastered = clampedAttemptScore >= 85 &&
+            (existingLocal == null || (existingLocal.pronunciationScore < 85 && existingLocal.masteryLevel < 4))
 
         val nowMs = System.currentTimeMillis()
         val schedule = SpacedRepetitionScheduler.computeScheduleForScore(
             currentMastery = effectiveMastery,
             currentIntervalDays = existingLocal?.intervalDays ?: 1,
-            pronunciationScore = effectiveScore,
+            pronunciationScore = clampedAttemptScore,
             nowMs = nowMs
         )
 
         // Persist immediately to Room so offline practice updates VocabularyWord and logs frequency atomically.
-        val clampedAttemptScore = pronunciationScore.toInt().coerceIn(0, 100)
         val remembered = clampedAttemptScore >= 70
         localDao?.let { dao ->
             if (existingLocal != null) {
@@ -392,7 +394,8 @@ class SenseiRepository(
                     practiceMode = PracticeMode.COACH,
                     practicedAt = nowMs,
                     nextReviewAt = schedule.nextReviewAtMs,
-                    intervalDays = schedule.nextIntervalDays
+                    intervalDays = schedule.nextIntervalDays,
+                    attemptScore = clampedAttemptScore
                 )
             } else {
                 val insertedId = dao.insertOrUpdate(
@@ -428,11 +431,17 @@ class SenseiRepository(
         }
 
         if (!isCloudSignedIn) {
-            if (pronunciationScore >= 85) {
-                localProfileFlow.value = localProfileFlow.value.copy(
-                    wordsMastered = localProfileFlow.value.wordsMastered + 1
-                )
+            val current = localProfileFlow.value
+            val nextAvg = if (current.avgPronunciationScore <= 0L) {
+                clampedAttemptScore.toLong()
+            } else {
+                (current.avgPronunciationScore + clampedAttemptScore.toLong()) / 2L
             }
+            localProfileFlow.value = current.copy(
+                wordsMastered = current.wordsMastered + if (newlyMastered) 1L else 0L,
+                totalMinutesPracticed = current.totalMinutesPracticed + 1L,
+                avgPronunciationScore = nextAvg
+            )
             return Result.success(existingLocal?.remoteId.orEmpty())
         }
         val uid = auth?.currentUser?.uid
@@ -464,8 +473,8 @@ class SenseiRepository(
                     dao.updateWord(latestLocal.copy(remoteId = docId))
                 }
             }
-            // Increment mastered words if high score and profile exists
-            if (pronunciationScore >= 85) {
+            // Increment mastered words only when a word newly achieves mastery
+            if (newlyMastered) {
                 val userDoc = db.collection("users").document(uid)
                 if (userDoc.get().await().exists()) {
                     userDoc.update(

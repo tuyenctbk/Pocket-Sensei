@@ -2895,7 +2895,10 @@ private fun RoleplayScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(suggestedReplies, key = { it }) { reply ->
+                    itemsIndexed(
+                        items = suggestedReplies.distinct(),
+                        key = { idx, reply -> "${idx}_$reply" }
+                    ) { _, reply ->
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
@@ -3809,7 +3812,7 @@ private fun LeagueScreen(viewModel: MainViewModel) {
         } else {
             itemsIndexed(
                 items = filteredEntries,
-                key = { _, entry -> "${entry.userId}_${entry.targetLanguage}" }
+                key = { idx, entry -> "${entry.id}_${entry.userId}_${entry.targetLanguage}_$idx" }
             ) { index, entry ->
                 LeaderboardRowCard(
                     rank = index + 1,

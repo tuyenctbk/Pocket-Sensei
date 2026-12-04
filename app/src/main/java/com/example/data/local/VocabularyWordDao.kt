@@ -139,8 +139,8 @@ interface VocabularyWordDao {
             "successful_practice_count = successful_practice_count + :successIncrement, " +
             "consecutive_correct_count = CASE WHEN :successIncrement > 0 THEN consecutive_correct_count + 1 ELSE 0 END, " +
             "average_pronunciation_score = CASE " +
-            "  WHEN practice_count <= 0 THEN :pronunciationScore " +
-            "  ELSE ((average_pronunciation_score * practice_count) + :pronunciationScore) / (practice_count + 1) " +
+            "  WHEN practice_count <= 0 THEN :attemptScore " +
+            "  ELSE ((average_pronunciation_score * practice_count) + :attemptScore) / (practice_count + 1) " +
             "END, " +
             "last_practiced_at = :practicedAt, " +
             "next_review_at = :nextReviewAt, " +
@@ -154,7 +154,8 @@ interface VocabularyWordDao {
         practicedAt: Long = System.currentTimeMillis(),
         nextReviewAt: Long = practicedAt,
         intervalDays: Int = 1,
-        successIncrement: Int = if (pronunciationScore >= 70) 1 else 0
+        successIncrement: Int = if (pronunciationScore >= 70) 1 else 0,
+        attemptScore: Int = pronunciationScore
     )
 
     /**
@@ -170,10 +171,12 @@ interface VocabularyWordDao {
         practiceMode: PracticeMode = PracticeMode.COACH,
         practicedAt: Long = System.currentTimeMillis(),
         nextReviewAt: Long = practicedAt,
-        intervalDays: Int = 1
+        intervalDays: Int = 1,
+        attemptScore: Int = pronunciationScore
     ): Long {
         val clampedMastery = masteryLevel.coerceIn(1, 5)
         val clampedScore = pronunciationScore.coerceIn(0, 100)
+        val clampedAttemptScore = attemptScore.coerceIn(0, 100)
         recordPracticeAttempt(
             id = id,
             masteryLevel = clampedMastery,
@@ -181,13 +184,14 @@ interface VocabularyWordDao {
             practicedAt = practicedAt,
             nextReviewAt = nextReviewAt,
             intervalDays = intervalDays,
-            successIncrement = if (remembered) 1 else 0
+            successIncrement = if (remembered) 1 else 0,
+            attemptScore = clampedAttemptScore
         )
         return insertPracticeLogInternal(
             VocabularyPracticeLog(
                 wordId = id,
                 practicedAt = practicedAt,
-                pronunciationScore = clampedScore,
+                pronunciationScore = clampedAttemptScore,
                 masteryLevelAfter = clampedMastery,
                 remembered = remembered,
                 practiceMode = practiceMode
