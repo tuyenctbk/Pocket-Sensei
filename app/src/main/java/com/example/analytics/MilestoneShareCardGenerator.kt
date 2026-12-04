@@ -105,17 +105,18 @@ object MilestoneShareCardGenerator {
             strokeWidth = 3f
             color = Color.parseColor("#F97316")
         }
-        val streakRect = RectF(64f, 440f, 390f, 520f)
-        canvas.drawRoundRect(streakRect, 40f, 40f, pillBg)
-        canvas.drawRoundRect(streakRect, 40f, 40f, pillBorder)
-
         val streakTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#FDBA74")
             textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val streakLabel = context.getString(R.string.share_card_streak_format, streakDays.coerceAtLeast(0))
-        canvas.drawText("🔥 $streakLabel", 92f, 491f, streakTextPaint)
+        val streakFullText = "🔥 $streakLabel"
+        val pillWidth = (streakTextPaint.measureText(streakFullText) + 56f).coerceIn(326f, 640f)
+        val streakRect = RectF(64f, 440f, 64f + pillWidth, 520f)
+        canvas.drawRoundRect(streakRect, 40f, 40f, pillBg)
+        canvas.drawRoundRect(streakRect, 40f, 40f, pillBorder)
+        canvas.drawText(streakFullText, 92f, 491f, streakTextPaint)
 
         // Score Arc Gauge on Right (if score present, else Streak Star Gauge)
         val cx = width - 190f

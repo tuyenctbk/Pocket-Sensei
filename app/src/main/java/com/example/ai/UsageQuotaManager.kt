@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.content.Context
 import android.util.Log
+import com.example.R
 import com.example.data.util.OperationType
 import com.example.data.util.handleFirestoreError
 import com.google.firebase.firestore.FieldValue
@@ -410,9 +411,17 @@ class UsageQuotaManager(
 
     fun getResetCountdownFormatted(): String {
         val millis = getResetCountdownMillis()
-        val hours = TimeUnit.MILLISECONDS.toHours(millis)
-        val minutes = TimeUnit.MILLISECONDS.toMinutes(millis) % 60
-        return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+        val hours = TimeUnit.MILLISECONDS.toHours(millis).toInt()
+        val minutes = (TimeUnit.MILLISECONDS.toMinutes(millis) % 60).toInt()
+        return runCatching {
+            if (hours > 0) {
+                appContext.getString(R.string.quota_countdown_hm_format, hours, minutes)
+            } else {
+                appContext.getString(R.string.quota_countdown_m_format, minutes)
+            }
+        }.getOrElse {
+            if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+        }
     }
 
     private fun incrementCounterOnly(feature: QuotaFeature) {

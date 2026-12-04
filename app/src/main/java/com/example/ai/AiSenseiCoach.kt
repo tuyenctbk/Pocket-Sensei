@@ -6,9 +6,15 @@ import com.example.R
 import com.example.data.local.CachedEvaluationDao
 import com.example.data.local.CachedEvaluationEntity
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -140,6 +146,10 @@ class AiSenseiCoach(
         Firebase.ai.generativeModel(
             modelName = AiModelConfig.PRIMARY_REASONING_MODEL,
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
                 responseMimeType = "application/json"
                 responseSchema = pronunciationSchema
             }
@@ -150,6 +160,10 @@ class AiSenseiCoach(
         Firebase.ai.generativeModel(
             modelName = AiModelConfig.ECONOMY_LITE_MODEL,
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
                 responseMimeType = "application/json"
                 responseSchema = pronunciationSchema
             }
@@ -160,6 +174,10 @@ class AiSenseiCoach(
         Firebase.ai.generativeModel(
             modelName = AiModelConfig.PRIMARY_REASONING_MODEL,
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
                 responseMimeType = "application/json"
                 responseSchema = roleplaySchema
             }
@@ -170,6 +188,10 @@ class AiSenseiCoach(
         Firebase.ai.generativeModel(
             modelName = AiModelConfig.ECONOMY_LITE_MODEL,
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
                 responseMimeType = "application/json"
                 responseSchema = roleplaySchema
             }
@@ -180,6 +202,10 @@ class AiSenseiCoach(
         Firebase.ai.generativeModel(
             modelName = AiModelConfig.PRIMARY_REASONING_MODEL,
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
                 responseMimeType = "application/json"
                 responseSchema = topicPackSchema
             }
@@ -190,11 +216,39 @@ class AiSenseiCoach(
         Firebase.ai.generativeModel(
             modelName = AiModelConfig.ECONOMY_LITE_MODEL,
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
                 responseMimeType = "application/json"
                 responseSchema = topicPackSchema
             }
         )
     }
+
+    private suspend fun streamTextWithTimeout(
+        model: GenerativeModel,
+        prompt: String,
+        timeoutMs: Long
+    ): String = withTimeout(timeoutMs) {
+        val sb = StringBuilder()
+        model.generateContentStream(prompt).collect { chunk ->
+            chunk.text?.let { sb.append(it) }
+        }
+        val collected = sb.toString().trim()
+        if (collected.isEmpty()) throw IllegalStateException("Model returned empty text.")
+        collected
+    }
+
+    private fun isTransientAiFailure(e: Throwable): Boolean =
+        e is TimeoutCancellationException ||
+            e is RequestTimeoutException ||
+            e is QuotaExceededException ||
+            (e is ServerException && (e.message?.let { msg ->
+                msg.contains("429") || msg.contains("503") || msg.contains("504") ||
+                    msg.contains("UNAVAILABLE", ignoreCase = true) ||
+                    msg.contains("RESOURCE_EXHAUSTED", ignoreCase = true)
+            } == true))
 
     suspend fun evaluatePronunciation(
         targetLanguage: String,
@@ -302,10 +356,7 @@ class AiSenseiCoach(
         }
 
         try {
-            val response = withTimeout(45_000L) {
-                targetModel.generateContent(prompt)
-            }
-            val jsonText = response.text ?: throw IllegalStateException("Model returned empty text.")
+            val jsonText = streamTextWithTimeout(targetModel, prompt, PRIMARY_STREAM_TIMEOUT_MS)
             val parsed = parsePronunciationJson(jsonText, promptOrWord, engineSource = sourceLabel)
             cacheDao?.insertOrReplace(parsed.toEntity(cacheKey, targetLanguage, promptOrWord, spokenTranscript))
             Result.success(applyMeasuredContour(parsed, validContour))
@@ -317,12 +368,9 @@ class AiSenseiCoach(
             Log.w(TAG, "Cloud evaluation failed with $activeTier, cascading to economy or local coach", e)
             aiSettingsManager?.usageQuotaManager?.recordFallbackCascade()
 
-            if (activeTier == AiModelConfig.AiCapabilityTier.TIER_1_PRIMARY) {
+            if (activeTier == AiModelConfig.AiCapabilityTier.TIER_1_PRIMARY && isTransientAiFailure(e)) {
                 val cascadeResult = runCatching {
-                    val fallbackResponse = withTimeout(20_000L) {
-                        economyPronunciationModel.generateContent(prompt)
-                    }
-                    val jsonText = fallbackResponse.text ?: throw IllegalStateException("Economy model empty text.")
+                    val jsonText = streamTextWithTimeout(economyPronunciationModel, prompt, FALLBACK_STREAM_TIMEOUT_MS)
                     val parsed = parsePronunciationJson(jsonText, promptOrWord, engineSource = "Eco Lite AI (Auto-Cascade)")
                     cacheDao?.insertOrReplace(parsed.toEntity(cacheKey, targetLanguage, promptOrWord, spokenTranscript))
                     applyMeasuredContour(parsed, validContour)
@@ -438,10 +486,7 @@ class AiSenseiCoach(
         }
 
         try {
-            val response = withTimeout(45_000L) {
-                targetRoleplayModel.generateContent(prompt)
-            }
-            val jsonText = response.text ?: throw IllegalStateException("Model returned empty text.")
+            val jsonText = streamTextWithTimeout(targetRoleplayModel, prompt, PRIMARY_STREAM_TIMEOUT_MS)
             val turn = parseRoleplayJson(jsonText)
             Result.success(turn)
         } catch (e: Exception) {
@@ -452,12 +497,9 @@ class AiSenseiCoach(
             Log.w(TAG, "Roleplay cloud failed with $activeTier, cascading to economy or local reflex engine", e)
             aiSettingsManager?.usageQuotaManager?.recordFallbackCascade()
 
-            if (activeTier == AiModelConfig.AiCapabilityTier.TIER_1_PRIMARY) {
+            if (activeTier == AiModelConfig.AiCapabilityTier.TIER_1_PRIMARY && isTransientAiFailure(e)) {
                 val cascadeResult = runCatching {
-                    val fallbackResponse = withTimeout(20_000L) {
-                        economyRoleplayModel.generateContent(prompt)
-                    }
-                    val jsonText = fallbackResponse.text ?: throw IllegalStateException("Economy roleplay model empty text.")
+                    val jsonText = streamTextWithTimeout(economyRoleplayModel, prompt, FALLBACK_STREAM_TIMEOUT_MS)
                     parseRoleplayJson(jsonText)
                 }
                 cascadeResult.onSuccess {
@@ -593,7 +635,8 @@ class AiSenseiCoach(
         language: String,
         topic: String
     ): Result<GeneratedTopicPack> = withContext(Dispatchers.IO) {
-        val cleanTopic = topic.trim().ifBlank { "Travel Conversation" }
+        val defaultTopic = appContext?.getString(R.string.topic_pack_default_topic) ?: "Travel Conversation"
+        val cleanTopic = topic.trim().ifBlank { defaultTopic }
         val mode = aiSettingsManager?.getCurrentMode() ?: AiCoachingMode.HYBRID_FREE
 
         if (mode == AiCoachingMode.LOCAL_OFFLINE_ONLY) {
@@ -645,10 +688,7 @@ class AiSenseiCoach(
         }
 
         try {
-            val response = withTimeout(45_000L) {
-                targetTopicModel.generateContent(prompt)
-            }
-            val rawJson = response.text ?: throw IllegalStateException("Topic pack model returned empty text.")
+            val rawJson = streamTextWithTimeout(targetTopicModel, prompt, PRIMARY_STREAM_TIMEOUT_MS)
             Result.success(parseTopicPackJson(rawJson, cleanTopic, language, usedByokCloud = false))
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) {
@@ -658,12 +698,9 @@ class AiSenseiCoach(
             Log.w(TAG, "Topic pack cloud failed with $activeTier, cascading to economy or local pack", e)
             aiSettingsManager?.usageQuotaManager?.recordFallbackCascade()
 
-            if (activeTier == AiModelConfig.AiCapabilityTier.TIER_1_PRIMARY) {
+            if (activeTier == AiModelConfig.AiCapabilityTier.TIER_1_PRIMARY && isTransientAiFailure(e)) {
                 val cascadeAttempt = runCatching {
-                    val fallbackResponse = withTimeout(20_000L) {
-                        economyTopicPackModel.generateContent(prompt)
-                    }
-                    val rawJson = fallbackResponse.text ?: throw IllegalStateException("Economy topic pack model empty text.")
+                    val rawJson = streamTextWithTimeout(economyTopicPackModel, prompt, FALLBACK_STREAM_TIMEOUT_MS)
                     parseTopicPackJson(rawJson, cleanTopic, language, usedByokCloud = false)
                 }
                 cascadeAttempt.onSuccess {
@@ -720,7 +757,8 @@ class AiSenseiCoach(
     }
 
     fun buildLocalTopicPackFallback(language: String, topic: String): GeneratedTopicPack {
-        val cleanTopic = topic.trim().ifBlank { "Conversation" }
+        val defaultTopic = appContext?.getString(R.string.topic_pack_default_topic) ?: "Travel Conversation"
+        val cleanTopic = topic.trim().ifBlank { defaultTopic }
         val focusDefault = appContext?.getString(R.string.coach_default_accent_focus) ?: "Vowel & Consonant clarity"
         val trans1 = appContext?.getString(R.string.topic_pack_phrase1_trans, cleanTopic)
             ?: "Excuse me, please tell me about $cleanTopic."
@@ -848,6 +886,9 @@ class AiSenseiCoach(
     }
 
     companion object {
+        private const val PRIMARY_STREAM_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_STREAM_TIMEOUT_MS = 30_000L
+
         fun buildCacheKey(language: String, targetPhrase: String, spokenTranscript: String): String {
             val l = language.trim().lowercase()
             val p = LocalPronunciationEvaluator.normalizeForComparison(targetPhrase)

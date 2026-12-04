@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">標準AI</string>
     <string name="quota_tier_eco_badge">エコライトAI</string>
     <string name="quota_tier_local_badge">ローカルコーチ ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d時間%2$d分</string>
+    <string name="quota_countdown_m_format">%1$d分</string>
+    <string name="topic_pack_default_topic">旅行会話</string>
 </resources>

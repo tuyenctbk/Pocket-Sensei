@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">AI มาตรฐาน</string>
     <string name="quota_tier_eco_badge">AI Eco Lite</string>
     <string name="quota_tier_local_badge">โค้ชในเครื่อง ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d ชม. %2$d นาที</string>
+    <string name="quota_countdown_m_format">%1$d นาที</string>
+    <string name="topic_pack_default_topic">บทสนทนาการเดินทาง</string>
 </resources>

@@ -373,7 +373,8 @@ class LocalizationResourcesTest {
                 R.string.quota_eco_mode_active_badge,
                 R.string.quota_tier_primary_badge,
                 R.string.quota_tier_eco_badge,
-                R.string.quota_tier_local_badge
+                R.string.quota_tier_local_badge,
+                R.string.topic_pack_default_topic
             )
             for (resId in extraNonFormatIds) {
                 val value = localizedContext.getString(resId)
@@ -388,6 +389,9 @@ class LocalizationResourcesTest {
             assertTrue(localizedContext.getString(R.string.quota_soft_nudge_banner, 80, 2, "4h 15m").contains("4h 15m"))
             assertTrue(localizedContext.getString(R.string.quota_action_reset_desc, "4h 15m").contains("4h 15m"))
             assertTrue(localizedContext.getString(R.string.quota_value_receipt_summary, 7, 3, 1).contains(num(7)))
+            assertTrue(localizedContext.getString(R.string.quota_countdown_hm_format, 4, 15).contains(num(4)))
+            assertTrue(localizedContext.getString(R.string.quota_countdown_hm_format, 4, 15).contains(num(15)))
+            assertTrue(localizedContext.getString(R.string.quota_countdown_m_format, 42).contains(num(42)))
         }
     }
 

@@ -6,7 +6,10 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -14,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,7 +72,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -107,6 +110,14 @@ object OnboardingPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_PREFERRED_LANGUAGE, null)
             ?.takeIf { it.isNotBlank() }
+    }
+
+    fun setPreferredLanguage(context: Context, language: String) {
+        if (language.isBlank()) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PREFERRED_LANGUAGE, language)
+            .apply()
     }
 }
 
@@ -160,7 +171,6 @@ fun OnboardingScreen(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size })
     val coroutineScope = rememberCoroutineScope()
     var selectedLanguage by remember(initialLanguage) { mutableStateOf(initialLanguage) }
-    val isCompactHeight = LocalConfiguration.current.screenHeightDp < 640
 
     BackHandler(enabled = pagerState.currentPage > 0) {
         coroutineScope.launch {
@@ -174,7 +184,7 @@ fun OnboardingScreen(
             .testTag("onboarding_screen"),
         color = Color(0xFF0F0E26)
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -189,6 +199,7 @@ fun OnboardingScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.Center
         ) {
+            val isCompactHeight = maxHeight < 640.dp
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -380,10 +391,22 @@ fun OnboardingScreen(
                                     ) {
                                         supportedLanguages.forEach { lang ->
                                             val isSelected = selectedLanguage.equals(lang, ignoreCase = true)
+                                            val chipScale by animateFloatAsState(
+                                                targetValue = if (isSelected) 1.05f else 1.0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMedium
+                                                ),
+                                                label = "onboardingLangScale"
+                                            )
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = { selectedLanguage = lang },
                                                 modifier = Modifier
+                                                    .graphicsLayer {
+                                                        scaleX = chipScale
+                                                        scaleY = chipScale
+                                                    }
                                                     .minimumInteractiveComponentSize()
                                                     .testTag("onboarding_lang_${lang.lowercase()}"),
                                                 label = {
@@ -422,7 +445,10 @@ fun OnboardingScreen(
                             val isSelected = pagerState.currentPage == idx
                             val width by animateDpAsState(
                                 targetValue = if (isSelected) 28.dp else 8.dp,
-                                animationSpec = tween(250, easing = FastOutSlowInEasing),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
                                 label = "dotWidth"
                             )
                             val dotColor by animateColorAsState(

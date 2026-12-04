@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,7 +54,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -75,6 +75,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.OutlinedButton
 import com.example.R
+import com.example.donation.findActivity
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -98,22 +99,20 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 840
-
-    val heroHeader: @Composable () -> Unit = {
+    val heroHeader: @Composable (Boolean) -> Unit = { isWide ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(if (isWideScreen) 88.dp else 104.dp)
+                    .size(if (isWide) 88.dp else 104.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF1C1C50))
                     .border(2.dp, Color(0xFF818CF8).copy(alpha = 0.7f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.ic_sensei_emblem_1794560605359),
+                    painter = painterResource(id = R.drawable.ic_launcher_art),
                     contentDescription = stringResource(R.string.cd_sensei_3d),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -289,7 +288,7 @@ fun AuthScreen(
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF0F0E26)
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -300,6 +299,7 @@ fun AuthScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.Center
         ) {
+            val isWideScreen = maxWidth >= 840.dp
             if (isWideScreen) {
                 Row(
                     modifier = Modifier
@@ -315,7 +315,7 @@ fun AuthScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
-                        EntranceFade(0) { heroHeader() }
+                        EntranceFade(0) { heroHeader(true) }
                         EntranceFade(320) { authActions() }
                     }
                     Box(modifier = Modifier.weight(1f)) {
@@ -333,7 +333,7 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    EntranceFade(0) { heroHeader() }
+                    EntranceFade(0) { heroHeader(false) }
                     Spacer(modifier = Modifier.height(20.dp))
                     EntranceFade(160) { featureCard() }
                     Spacer(modifier = Modifier.height(20.dp))
@@ -422,7 +422,12 @@ fun signInWithGoogle(
 
     scope.launch {
         try {
-            val result = credentialManager.getCredential(context as Activity, request)
+            val activity = context.findActivity()
+            if (activity == null) {
+                onError(context.getString(R.string.auth_error_sign_in_failed))
+                return@launch
+            }
+            val result = credentialManager.getCredential(activity, request)
             val credential = result.credential
             if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken

@@ -23,8 +23,11 @@ import com.example.data.local.CustomPhraseDao
 import com.example.data.local.CustomPhraseEntity
 import com.example.data.local.CustomScenarioDao
 import com.example.data.local.CustomScenarioEntity
+import com.example.data.local.MasteryDistributionRow
 import com.example.data.local.SpacedRepetitionScheduler
 import com.example.data.local.VocabularyWord
+import com.example.data.local.VocabularyWordWithHistory
+import com.example.data.local.WordPracticeFrequency
 import com.example.data.model.LeaderboardEntry
 import com.example.data.model.PracticeSession
 import com.example.data.model.UserProfile
@@ -36,6 +39,7 @@ import com.example.notifications.ReminderScheduler
 import com.example.notifications.StreakReminderPreferences
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +48,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 enum class LearningTab {
     COACH,
@@ -178,6 +183,29 @@ class MainViewModel(
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    val masteryDistributionState: StateFlow<List<MasteryDistributionRow>> =
+        repository.observeMasteryDistribution()
+            .catch { emit(emptyList()) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+
+    val weeklyPracticeFrequencyState: StateFlow<List<WordPracticeFrequency>> =
+        repository.observePracticeFrequencySince(
+            sinceMs = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7L)
+        )
+            .catch { emit(emptyList()) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+
+    fun observeWordPracticeHistory(wordId: Int): Flow<VocabularyWordWithHistory?> =
+        repository.observeWordWithHistory(wordId)
 
     val activeEngagementPrompt: StateFlow<EngagementPrompt?> =
         engagementManager?.activePrompt ?: MutableStateFlow<EngagementPrompt?>(null).asStateFlow()
@@ -362,6 +390,7 @@ class MainViewModel(
 
     fun setTargetLanguage(language: String) {
         _targetLanguage.value = language
+        appContext?.let { com.example.ui.screens.OnboardingPreferences.setPreferredLanguage(it, language) }
         engagementManager?.trackEvent("language_changed", "learning", mapOf("language" to language))
         viewModelScope.launch {
             repository.updateLearningLanguage(language)

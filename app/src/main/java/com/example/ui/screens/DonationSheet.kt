@@ -899,8 +899,17 @@ fun InAppPrivacyPolicyDialog(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         setBackgroundColor(android.graphics.Color.parseColor("#0F0E26"))
+                        settings.apply {
+                            javaScriptEnabled = false
+                            allowFileAccess = false
+                            allowContentAccess = false
+                        }
                         loadUrl(DonationConfig.PRIVACY_POLICY_ASSET_URL)
                     }
+                },
+                onRelease = { webView ->
+                    webView.stopLoading()
+                    webView.destroy()
                 },
                 modifier = Modifier
                     .fillMaxWidth()

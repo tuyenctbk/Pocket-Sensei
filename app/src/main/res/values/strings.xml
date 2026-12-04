@@ -580,4 +580,7 @@
     <string name="quota_tier_primary_badge">Standard AI</string>
     <string name="quota_tier_eco_badge">Eco Lite AI</string>
     <string name="quota_tier_local_badge">Local Coach ($0)</string>
+    <string name="quota_countdown_hm_format">%1$dh %2$dm</string>
+    <string name="quota_countdown_m_format">%1$dm</string>
+    <string name="topic_pack_default_topic">Travel Conversation</string>
 </resources>

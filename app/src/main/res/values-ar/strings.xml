@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">الذكاء الاصطناعي القياسي</string>
     <string name="quota_tier_eco_badge">الذكاء الاقتصادي الخفيف</string>
     <string name="quota_tier_local_badge">مدرب محلي (0$)</string>
+    <string name="quota_countdown_hm_format">%1$d س %2$d د</string>
+    <string name="quota_countdown_m_format">%1$d د</string>
+    <string name="topic_pack_default_topic">محادثة السفر</string>
 </resources>

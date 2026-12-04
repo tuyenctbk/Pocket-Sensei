@@ -4,31 +4,42 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Top Torii kasagi beam -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M30,35 Q54,39 78,35 L75,41 Q54,44 33,41 Z" />
-    <!-- Lower nuki tie beam -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M37,45 H71 V49 H37 Z" />
-    <!-- Left and right torii pillars -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M40,41 H45 V75 H39 Z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M63,41 H68 L69,75 H63 Z" />
-    <!-- Central voice orb -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M54,53 A7,7 0 1,0 54,67 A7,7 0 1,0 54,53 Z" />
-    <!-- Left acoustic wave arcs -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M35,49 C30,54 30,66 35,71 L37.5,68.5 C34,64.5 34,55.5 37.5,51.5 Z" />
-    <!-- Right acoustic wave arcs -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M73,49 L70.5,51.5 C74,55.5 74,64.5 70.5,68.5 L73,71 C78,66 78,54 73,49 Z" />
+    <group
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="20.52"
+        android:translateY="20.52">
+        <!-- Acoustic halo arcs -->
+        <path
+            android:pathData="M26,24 C40,12 68,12 82,24"
+            android:strokeWidth="3.5"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M34,32 C44,23 64,23 74,32"
+            android:strokeWidth="3"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" />
+
+        <!-- Sensei round glasses frames -->
+        <path
+            android:pathData="M24,52 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0"
+            android:strokeWidth="4.5"
+            android:strokeColor="#FFFFFF" />
+        <path
+            android:pathData="M60,52 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0"
+            android:strokeWidth="4.5"
+            android:strokeColor="#FFFFFF" />
+        <!-- Glasses bridge -->
+        <path
+            android:pathData="M48,52 L60,52"
+            android:strokeWidth="4.5"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" />
+
+        <!-- Sensei beard silhouette -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M34,68 Q54,96 74,68 Q62,76 54,76 Q46,76 34,68 Z" />
+    </group>
 </vector>

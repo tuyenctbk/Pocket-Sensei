@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">标准AI</string>
     <string name="quota_tier_eco_badge">极速轻量AI</string>
     <string name="quota_tier_local_badge">本地导师 ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d小时%2$d分钟</string>
+    <string name="quota_countdown_m_format">%1$d分钟</string>
+    <string name="topic_pack_default_topic">旅行对话</string>
 </resources>

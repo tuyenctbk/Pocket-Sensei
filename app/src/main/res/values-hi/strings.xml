@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">मानक AI</string>
     <string name="quota_tier_eco_badge">इको लाइट AI</string>
     <string name="quota_tier_local_badge">स्थानीय कोच ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d घं %2$d मि</string>
+    <string name="quota_countdown_m_format">%1$d मि</string>
+    <string name="topic_pack_default_topic">यात्रा बातचीत</string>
 </resources>

@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">IA Standard</string>
     <string name="quota_tier_eco_badge">IA Éco Lite</string>
     <string name="quota_tier_local_badge">Coach local (0 $)</string>
+    <string name="quota_countdown_hm_format">%1$d h %2$d min</string>
+    <string name="quota_countdown_m_format">%1$d min</string>
+    <string name="topic_pack_default_topic">Conversation de voyage</string>
 </resources>

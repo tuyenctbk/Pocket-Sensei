@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -148,14 +149,14 @@ fun SenseiSplashScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(116.dp)
+                        .size(120.dp)
                         .clip(CircleShape)
-                        .border(2.dp, Color(0xFF818CF8).copy(alpha = 0.65f), CircleShape)
-                        .background(Color(0xFF1C1C50)),
+                        .border(2.5.dp, Color(0xFF818CF8).copy(alpha = 0.8f), CircleShape)
+                        .background(Color(0xFF0E1339)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_sensei_emblem_1794560605359),
+                        painter = painterResource(id = R.drawable.ic_launcher_art),
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -169,7 +170,11 @@ fun SenseiSplashScreen(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.alpha(textAlpha.value)
+                modifier = Modifier
+                    .alpha(textAlpha.value)
+                    .graphicsLayer {
+                        translationY = (1f - textAlpha.value) * 18f
+                    }
             ) {
                 Text(
                     text = stringResource(R.string.app_name),

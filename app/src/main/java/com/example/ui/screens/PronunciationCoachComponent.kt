@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -164,6 +168,17 @@ fun PronunciationCoachCard(
     val peakPercent = (speechPattern.peakAmplitude * 100f).toInt().coerceIn(0, 100)
     val cadencePercent = (speechPattern.activeSpeechRatio * 100f).toInt().coerceIn(0, 100)
 
+    val borderColor by animateColorAsState(
+        targetValue = if (isListening) Color(0xFF34D399).copy(alpha = 0.75f) else Color(0xFF312E81),
+        animationSpec = tween(260),
+        label = "coachBorderColor"
+    )
+    val micContainerColor by animateColorAsState(
+        targetValue = if (isListening) Color(0xFFEF4444) else Color(0xFF4F46E5),
+        animationSpec = tween(220),
+        label = "micContainerColor"
+    )
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -171,8 +186,8 @@ fun PronunciationCoachCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF191642)),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (isListening) Color(0xFF34D399).copy(alpha = 0.7f) else Color(0xFF312E81)
+            width = if (isListening) 1.5.dp else 1.dp,
+            color = borderColor
         )
     ) {
         Column(
@@ -345,29 +360,62 @@ fun PronunciationCoachCard(
                 val infiniteTransition = rememberInfiniteTransition(label = "micPulse")
                 val pulseScale by infiniteTransition.animateFloat(
                     initialValue = 1.0f,
-                    targetValue = if (isListening) 1.16f else 1.0f,
+                    targetValue = if (isListening) 1.12f else 1.0f,
                     animationSpec = infiniteRepeatable(
                         animation = tween(600, easing = FastOutSlowInEasing),
                         repeatMode = RepeatMode.Reverse
                     ),
                     label = "micPulseScale"
                 )
+                val sonarProgress by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(1200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "micSonarRing"
+                )
 
-                FloatingActionButton(
-                    onClick = onMicToggle,
-                    modifier = Modifier
-                        .size(72.dp)
-                        .scale(if (isListening) pulseScale else 1f)
-                        .testTag("microphone_button"),
-                    shape = CircleShape,
-                    containerColor = if (isListening) Color(0xFFEF4444) else Color(0xFF4F46E5)
+                Box(
+                    modifier = Modifier.size(96.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
-                        contentDescription = stringResource(R.string.cd_speak_to_sensei),
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
+                    if (isListening) {
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            val base = size.minDimension * 0.36f
+                            val extra = size.minDimension * 0.14f
+                            val p1 = sonarProgress
+                            val p2 = (sonarProgress + 0.5f) % 1f
+                            drawCircle(
+                                color = Color(0xFFEF4444).copy(alpha = (1f - p1) * 0.55f),
+                                radius = base + extra * p1,
+                                style = Stroke(width = 2.5.dp.toPx())
+                            )
+                            drawCircle(
+                                color = Color(0xFF34D399).copy(alpha = (1f - p2) * 0.45f),
+                                radius = base + extra * p2,
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                        }
+                    }
+
+                    FloatingActionButton(
+                        onClick = onMicToggle,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .scale(if (isListening) pulseScale else 1f)
+                            .testTag("microphone_button"),
+                        shape = CircleShape,
+                        containerColor = micContainerColor
+                    ) {
+                        Icon(
+                            imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
+                            contentDescription = stringResource(R.string.cd_speak_to_sensei),
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
                 }
 
                 OutlinedButton(

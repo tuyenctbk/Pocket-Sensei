@@ -577,6 +577,9 @@
     <string name="quota_guest_unlock_btn">Zaloguj się, aby odblokować</string>
     <string name="quota_eco_mode_active_badge">Eco Lite aktywny</string>
     <string name="quota_tier_primary_badge">Standardowe AI</string>
-    <string name="quota_tier_eco_badge">Eco Lite AI</string>
+    <string name="quota_tier_eco_badge">AI Eco Lite</string>
     <string name="quota_tier_local_badge">Trener lokalny (0 $)</string>
+    <string name="quota_countdown_hm_format">%1$d godz. %2$d min</string>
+    <string name="quota_countdown_m_format">%1$d min</string>
+    <string name="topic_pack_default_topic">Rozmowa w podróży</string>
 </resources>

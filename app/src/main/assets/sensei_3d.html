@@ -468,17 +468,25 @@
 
     let localizedDefaultLabels = {
       idle: "Sensei Ready",
-      speaking: "Sensei Speaking"
+      speaking: "Sensei Speaking",
+      listening: "Listening...",
+      praising: "Sugoi! Excellent!",
+      thinking: "Analyzing Accent...",
+      correcting: "Tip from Sensei"
     };
 
     // --- Public API for Android Jetpack Compose Bridge ---
     window.Sensei = {
-      setDefaultLabels: function(idleLabel, speakingLabel) {
+      setDefaultLabels: function(idleLabel, speakingLabel, listeningLabel, praisingLabel, thinkingLabel, correctingLabel) {
         if (idleLabel) localizedDefaultLabels.idle = idleLabel;
         if (speakingLabel) localizedDefaultLabels.speaking = speakingLabel;
-        if (currentMood === 'idle') {
-          const badge = document.getElementById('mood-text');
-          if (badge) badge.textContent = localizedDefaultLabels.idle;
+        if (listeningLabel) localizedDefaultLabels.listening = listeningLabel;
+        if (praisingLabel) localizedDefaultLabels.praising = praisingLabel;
+        if (thinkingLabel) localizedDefaultLabels.thinking = thinkingLabel;
+        if (correctingLabel) localizedDefaultLabels.correcting = correctingLabel;
+        const badge = document.getElementById('mood-text');
+        if (badge && localizedDefaultLabels[currentMood]) {
+          badge.textContent = localizedDefaultLabels[currentMood];
         }
       },
       playChime: function(kind) {
@@ -490,7 +498,7 @@
         const dot = document.getElementById('mood-dot');
 
         if (mood === 'listening') {
-          badge.textContent = customLabel || "Listening...";
+          badge.textContent = customLabel || localizedDefaultLabels.listening;
           dot.style.background = "#34D399";
           dot.style.boxShadow = "0 0 10px #34D399";
           targetHeadRot.x = 0.1;
@@ -500,18 +508,18 @@
           dot.style.background = "#818CF8";
           dot.style.boxShadow = "0 0 10px #818CF8";
         } else if (mood === 'praising') {
-          badge.textContent = customLabel || "Sugoi! Excellent!";
+          badge.textContent = customLabel || localizedDefaultLabels.praising;
           dot.style.background = "#F472B6";
           dot.style.boxShadow = "0 0 12px #F472B6";
-          this.praise();
+          this.praise(customLabel);
         } else if (mood === 'thinking') {
-          badge.textContent = customLabel || "Analyzing Accent...";
+          badge.textContent = customLabel || localizedDefaultLabels.thinking;
           dot.style.background = "#FBBF24";
           dot.style.boxShadow = "0 0 10px #FBBF24";
           targetHeadRot.x = -0.15;
           targetHeadRot.y = 0.2;
         } else if (mood === 'correcting') {
-          badge.textContent = customLabel || "Tip from Sensei";
+          badge.textContent = customLabel || localizedDefaultLabels.correcting;
           dot.style.background = "#F97316";
           dot.style.boxShadow = "0 0 10px #F97316";
         } else {
@@ -529,8 +537,15 @@
         this.setMood('speaking', speakingLabel || localizedDefaultLabels.speaking);
       },
 
-      praise: function() {
+      praise: function(customLabel) {
         currentMood = 'praising';
+        const badge = document.getElementById('mood-text');
+        const dot = document.getElementById('mood-dot');
+        if (badge) badge.textContent = customLabel || localizedDefaultLabels.praising;
+        if (dot) {
+          dot.style.background = "#F472B6";
+          dot.style.boxShadow = "0 0 12px #F472B6";
+        }
         targetHeadRot.x = 0.22;
         if (browLeft && browRight) {
           browLeft.position.y = 0.30;

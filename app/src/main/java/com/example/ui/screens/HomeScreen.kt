@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -139,6 +140,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -914,11 +917,18 @@ private fun TopBar(
     ) {
         // App Title & Language Selector
         Box {
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (menuExpanded) 180f else 0f,
+                animationSpec = tween(220),
+                label = "langChevronRotation"
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xFF1E1B4B))
+                    .border(1.dp, Color(0xFF312E81), RoundedCornerShape(20.dp))
                     .clickable { menuExpanded = true }
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
@@ -929,17 +939,26 @@ private fun TopBar(
                     color = Color.White
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF4F46E5))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
                 ) {
                     Text(
                         text = "${getFlagForLanguage(targetLanguage)} ${localizedLanguageName(targetLanguage)}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = chevronRotation }
                     )
                 }
             }
@@ -1660,53 +1679,64 @@ private fun CoachScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = selectedPhrase.targetText,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
-
-                    Text(
-                        text = selectedPhrase.phonetic,
-                        fontSize = 14.sp,
-                        color = Color(0xFFA5B4FC),
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-
-                    Text(
-                        text = if (selectedPhrase.translationRes != 0) {
-                            stringResource(selectedPhrase.translationRes)
-                        } else {
-                            selectedPhrase.translation
+                    AnimatedContent(
+                        targetState = selectedPhrase,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 6 })
+                                .togetherWith(fadeOut(tween(140)))
                         },
-                        fontSize = 13.sp,
-                        color = Color(0xFF94A3B8),
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
+                        label = "selectedPhraseTransition"
+                    ) { phrase ->
+                        Column {
+                            Text(
+                                text = phrase.targetText,
+                                fontSize = 25.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = phrase.phonetic,
+                                fontSize = 14.sp,
+                                color = Color(0xFFA5B4FC),
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Face,
-                            contentDescription = null,
-                            tint = Color(0xFFFBBF24),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val focusLabel = if (selectedPhrase.accentFocusRes != 0) {
-                            stringResource(selectedPhrase.accentFocusRes)
-                        } else {
-                            selectedPhrase.accentFocus
+                            Text(
+                                text = if (phrase.translationRes != 0) {
+                                    stringResource(phrase.translationRes)
+                                } else {
+                                    phrase.translation
+                                },
+                                fontSize = 13.sp,
+                                color = Color(0xFF94A3B8),
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Face,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFBBF24),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                val focusLabel = if (phrase.accentFocusRes != 0) {
+                                    stringResource(phrase.accentFocusRes)
+                                } else {
+                                    phrase.accentFocus
+                                }
+                                Text(
+                                    text = stringResource(R.string.coach_focus_format, focusLabel),
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFCD34D)
+                                )
+                            }
                         }
-                        Text(
-                            text = stringResource(R.string.coach_focus_format, focusLabel),
-                            fontSize = 12.sp,
-                            color = Color(0xFFFCD34D)
-                        )
                     }
                 }
             }
@@ -2309,10 +2339,17 @@ private fun PronunciationResultCard(
 
 @Composable
 private fun ScoreBar(label: String, score: Int) {
+    val clamped = score.coerceIn(0, 100)
     val animatedProgress by animateFloatAsState(
-        targetValue = score / 100f,
-        animationSpec = tween(600, easing = FastOutSlowInEasing)
+        targetValue = clamped / 100f,
+        animationSpec = tween(600, easing = FastOutSlowInEasing),
+        label = "scoreBarProgress"
     )
+    val barColor = when {
+        clamped >= 85 -> Color(0xFF34D399)
+        clamped >= 70 -> Color(0xFFFBBF24)
+        else -> Color(0xFFF87171)
+    }
 
     Column {
         Row(
@@ -2321,10 +2358,10 @@ private fun ScoreBar(label: String, score: Int) {
         ) {
             Text(text = label, fontSize = 11.sp, color = Color(0xFFC7D2FE))
             Text(
-                text = stringResource(R.string.percent_format, score),
+                text = stringResource(R.string.percent_format, clamped),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = barColor
             )
         }
         Spacer(modifier = Modifier.height(3.dp))
@@ -2332,9 +2369,9 @@ private fun ScoreBar(label: String, score: Int) {
             progress = { animatedProgress },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(5.dp)
+                .height(6.dp)
                 .clip(RoundedCornerShape(3.dp)),
-            color = Color(0xFF818CF8),
+            color = barColor,
             trackColor = Color(0xFF312E81)
         )
     }
@@ -2407,6 +2444,15 @@ private fun PitchContourVisualizer(result: PronunciationResult) {
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val targetPath = remember { Path() }
+            val learnerPath = remember { Path() }
+            val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+            val revealProgress = remember(result.targetPitchPoints, result.learnerPitchPoints) { Animatable(0f) }
+            LaunchedEffect(result.targetPitchPoints, result.learnerPitchPoints) {
+                revealProgress.snapTo(0f)
+                revealProgress.animateTo(1f, tween(durationMillis = 650, easing = FastOutSlowInEasing))
+            }
+
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2417,14 +2463,9 @@ private fun PitchContourVisualizer(result: PronunciationResult) {
                 val gridColor = Color(0xFF312E81)
 
                 // Horizontal pitch guide lines (Low / Mid / High)
-                listOf(0.25f, 0.5f, 0.75f).forEach { ratio ->
-                    drawLine(
-                        color = gridColor.copy(alpha = 0.7f),
-                        start = Offset(0f, h * ratio),
-                        end = Offset(w, h * ratio),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
+                drawLine(gridColor.copy(alpha = 0.7f), Offset(0f, h * 0.25f), Offset(w, h * 0.25f), 1.dp.toPx())
+                drawLine(gridColor.copy(alpha = 0.7f), Offset(0f, h * 0.50f), Offset(w, h * 0.50f), 1.dp.toPx())
+                drawLine(gridColor.copy(alpha = 0.7f), Offset(0f, h * 0.75f), Offset(w, h * 0.75f), 1.dp.toPx())
 
                 fun pointsToOffsets(points: List<Int>): List<Offset> {
                     val safe = if (points.size >= 2) points else listOf(50, 75, 60, 45)
@@ -2436,9 +2477,9 @@ private fun PitchContourVisualizer(result: PronunciationResult) {
                     }
                 }
 
-                fun buildSmoothPath(offsets: List<Offset>): Path {
-                    val path = Path()
-                    if (offsets.isEmpty()) return path
+                fun populateSmoothPath(path: Path, offsets: List<Offset>) {
+                    path.reset()
+                    if (offsets.isEmpty()) return
                     path.moveTo(offsets.first().x, offsets.first().y)
                     for (i in 0 until offsets.size - 1) {
                         val p0 = offsets[i]
@@ -2446,40 +2487,49 @@ private fun PitchContourVisualizer(result: PronunciationResult) {
                         val cx = (p0.x + p1.x) / 2f
                         path.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
                     }
-                    return path
                 }
 
                 val targetOffsets = pointsToOffsets(result.targetPitchPoints)
                 val learnerOffsets = pointsToOffsets(result.learnerPitchPoints)
+                populateSmoothPath(targetPath, targetOffsets)
+                populateSmoothPath(learnerPath, learnerOffsets)
 
-                // Native Target Curve (Emerald)
-                drawPath(
-                    path = buildSmoothPath(targetOffsets),
-                    color = Color(0xFF34D399),
-                    style = Stroke(
-                        width = 3.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
+                val clipRight = w * revealProgress.value.coerceIn(0.01f, 1f)
+                clipRect(
+                    left = 0f,
+                    top = 0f,
+                    right = clipRight,
+                    bottom = h
+                ) {
+                    // Native Target Curve (Emerald)
+                    drawPath(
+                        path = targetPath,
+                        color = Color(0xFF34D399),
+                        style = Stroke(
+                            width = 3.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
                     )
-                )
 
-                // Learner Spoken Curve (Amber Dashed)
-                drawPath(
-                    path = buildSmoothPath(learnerOffsets),
-                    color = Color(0xFFFBBF24),
-                    style = Stroke(
-                        width = 2.5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                    // Learner Spoken Curve (Amber Dashed)
+                    drawPath(
+                        path = learnerPath,
+                        color = Color(0xFFFBBF24),
+                        style = Stroke(
+                            width = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                            pathEffect = dashedEffect
+                        )
                     )
-                )
 
-                targetOffsets.forEach { pt ->
-                    drawCircle(color = Color(0xFF34D399), radius = 4.dp.toPx(), center = pt)
-                }
-                learnerOffsets.forEach { pt ->
-                    drawCircle(color = Color(0xFFFBBF24), radius = 3.5.dp.toPx(), center = pt)
+                    targetOffsets.forEach { pt ->
+                        drawCircle(color = Color(0xFF34D399), radius = 4.dp.toPx(), center = pt)
+                    }
+                    learnerOffsets.forEach { pt ->
+                        drawCircle(color = Color(0xFFFBBF24), radius = 3.5.dp.toPx(), center = pt)
+                    }
                 }
             }
 
@@ -2757,16 +2807,53 @@ private fun RoleplayScreen(
                     } else {
                         selectedScenario.senseiRole
                     }
+                    val typingTransition = rememberInfiniteTransition(label = "senseiTypingDots")
+                    val dot1 by typingTransition.animateFloat(
+                        initialValue = 0.35f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(520, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "dot1"
+                    )
+                    val dot2 by typingTransition.animateFloat(
+                        initialValue = 0.35f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(520, delayMillis = 150, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "dot2"
+                    )
+                    val dot3 by typingTransition.animateFloat(
+                        initialValue = 0.35f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(520, delayMillis = 300, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "dot3"
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF1E1B4B))
+                            .border(1.dp, Color(0xFF312E81), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = Color(0xFF818CF8),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(dot1, dot2, dot3).forEach { alpha ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF818CF8).copy(alpha = alpha))
+                                )
+                            }
+                        }
                         Text(
                             text = stringResource(R.string.roleplay_thinking, senseiRoleLabel),
                             fontSize = 12.sp,
@@ -3571,7 +3658,7 @@ private fun LeagueScreen(viewModel: MainViewModel) {
     }
 
     val myEntry = leaderboard.firstOrNull { it.userId == currentUid }
-    val myXp = myEntry?.totalXp ?: ((profile?.wordsMastered ?: 0L) * 50L + (profile?.totalMinutesPracticed ?: 5L) * 20L)
+    val myXp = myEntry?.totalXp ?: ((profile?.wordsMastered ?: 0L) * 50L + (profile?.totalMinutesPracticed ?: 0L) * 20L)
     val myTier = when {
         myXp >= 2500 -> stringResource(R.string.tier_black_belt)
         myXp >= 1500 -> stringResource(R.string.tier_gold)
@@ -3637,8 +3724,13 @@ private fun LeagueScreen(viewModel: MainViewModel) {
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
+                    val animatedLeagueProgress by animateFloatAsState(
+                        targetValue = progress,
+                        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                        label = "leagueXpProgress"
+                    )
                     LinearProgressIndicator(
-                        progress = { progress },
+                        progress = { animatedLeagueProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
@@ -3657,9 +3749,11 @@ private fun LeagueScreen(viewModel: MainViewModel) {
         }
 
         item {
-            val filters = listOf("All", "Japanese", "Spanish", "French", "German", "Korean", "Mandarin", "Italian", "English")
+            val filters = remember {
+                listOf("All", "Japanese", "Spanish", "French", "German", "Korean", "Mandarin", "Italian", "English")
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(filters) { lang ->
+                items(filters, key = { it }) { lang ->
                     FilterChip(
                         selected = filter == lang,
                         onClick = { viewModel.setLeaderboardFilter(lang) },

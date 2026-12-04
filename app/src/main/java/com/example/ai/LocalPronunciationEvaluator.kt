@@ -91,7 +91,22 @@ object LocalPronunciationEvaluator {
                 ?: "Nice try — tap 'Slow' audio to hear every syllable clearly."
         }
 
-        val contourType = context?.getString(R.string.eval_contour_type_format, targetLanguage)
+        val localizedLang = context?.let { ctx ->
+            val langResId = when (targetLanguage.lowercase()) {
+                "japanese", "ja" -> R.string.lang_japanese
+                "spanish", "es" -> R.string.lang_spanish
+                "french", "fr" -> R.string.lang_french
+                "german", "de" -> R.string.lang_german
+                "korean", "ko" -> R.string.lang_korean
+                "mandarin", "chinese", "zh" -> R.string.lang_mandarin
+                "italian", "it" -> R.string.lang_italian
+                "english", "en" -> R.string.lang_english
+                else -> 0
+            }
+            if (langResId != 0) ctx.getString(langResId) else targetLanguage
+        } ?: targetLanguage
+
+        val contourType = context?.getString(R.string.eval_contour_type_format, localizedLang)
             ?: "$targetLanguage On-Device Contour"
         val pitchGuidance = context?.getString(R.string.eval_pitch_guidance_default)
             ?: "Match the dashed green native contour rise and fall cleanly."

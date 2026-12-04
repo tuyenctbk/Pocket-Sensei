@@ -2,10 +2,16 @@ package com.example.data.repository
 
 import android.content.Context
 import com.example.R
+import com.example.data.local.MasteryDistributionRow
+import com.example.data.local.PracticeMode
 import com.example.data.local.SenseiLocalDatabase
 import com.example.data.local.SpacedRepetitionScheduler
+import com.example.data.local.VocabularyPracticeLog
+import com.example.data.local.VocabularyPracticeLogDao
 import com.example.data.local.VocabularyWord
 import com.example.data.local.VocabularyWordDao
+import com.example.data.local.VocabularyWordWithHistory
+import com.example.data.local.WordPracticeFrequency
 import com.example.data.model.LeaderboardEntry
 import com.example.data.model.PracticeSession
 import com.example.data.model.UserProfile
@@ -34,7 +40,8 @@ import java.util.UUID
 class SenseiRepository(
     private val db: FirebaseFirestore?,
     private val localDao: VocabularyWordDao? = null,
-    private val defaultStudentName: String = "Sensei Student"
+    private val defaultStudentName: String = "Sensei Student",
+    private val practiceLogDao: VocabularyPracticeLogDao? = null
 ) {
 
     constructor(context: Context) : this(
@@ -46,7 +53,8 @@ class SenseiRepository(
             null
         },
         localDao = SenseiLocalDatabase.getInstance(context.applicationContext).vocabularyWordDao(),
-        defaultStudentName = context.applicationContext.getString(R.string.profile_default_name)
+        defaultStudentName = context.applicationContext.getString(R.string.profile_default_name),
+        practiceLogDao = SenseiLocalDatabase.getInstance(context.applicationContext).vocabularyPracticeLogDao()
     )
 
     private val auth: FirebaseAuth? = runCatching {
@@ -240,6 +248,32 @@ class SenseiRepository(
         return localDao?.observeAllWords() ?: emptyFlow()
     }
 
+    fun observeMasteryDistribution(language: String? = null): Flow<List<MasteryDistributionRow>> {
+        val dao = localDao ?: return emptyFlow()
+        return if (language.isNullOrBlank() || language.equals("All", ignoreCase = true)) {
+            dao.observeMasteryDistribution()
+        } else {
+            dao.observeMasteryDistributionByLanguage(language)
+        }
+    }
+
+    fun observePracticeFrequencySince(
+        sinceMs: Long,
+        language: String? = null
+    ): Flow<List<WordPracticeFrequency>> {
+        val logDao = practiceLogDao ?: return emptyFlow()
+        val normalizedLanguage = language?.takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
+        return logDao.observePracticeFrequencySince(sinceMs = sinceMs, language = normalizedLanguage)
+    }
+
+    fun observeWordWithHistory(wordId: Int): Flow<VocabularyWordWithHistory?> {
+        return localDao?.observeWordWithHistory(wordId) ?: emptyFlow()
+    }
+
+    fun observeLogsForWord(wordId: Int): Flow<List<VocabularyPracticeLog>> {
+        return practiceLogDao?.observeLogsForWord(wordId) ?: emptyFlow()
+    }
+
     fun observeVocab(): Flow<List<VocabItem>> = flow {
         if (!isCloudSignedIn) {
             emitAll(
@@ -270,6 +304,10 @@ class SenseiRepository(
                     localDao?.let { dao ->
                         val localWords = items.map { item ->
                             val existing = dao.findByWordAndLanguage(item.word, item.language)
+                            val syncedScore = item.pronunciationScore.toInt().coerceIn(0, 100)
+                            val syncedTimestamp = item.updatedAt?.toDate()?.time
+                                ?: existing?.lastPracticedAt
+                                ?: System.currentTimeMillis()
                             VocabularyWord(
                                 id = existing?.id ?: 0,
                                 word = item.word,
@@ -277,14 +315,18 @@ class SenseiRepository(
                                 phonetics = item.phonetic,
                                 masteryLevel = item.masteryLevel.toInt().coerceIn(1, 5),
                                 language = item.language,
-                                pronunciationScore = item.pronunciationScore.toInt().coerceIn(0, 100),
+                                pronunciationScore = syncedScore,
                                 practiceCount = existing?.practiceCount ?: 1,
                                 remoteId = item.id,
-                                lastPracticedAt = item.updatedAt?.toDate()?.time
-                                    ?: existing?.lastPracticedAt
-                                    ?: System.currentTimeMillis(),
+                                lastPracticedAt = syncedTimestamp,
                                 nextReviewAt = existing?.nextReviewAt ?: System.currentTimeMillis(),
-                                intervalDays = existing?.intervalDays ?: 1
+                                intervalDays = existing?.intervalDays ?: 1,
+                                createdAt = existing?.createdAt?.takeIf { it > 0L } ?: syncedTimestamp,
+                                successfulPracticeCount = existing?.successfulPracticeCount
+                                    ?: if (syncedScore >= 70) 1 else 0,
+                                consecutiveCorrectCount = existing?.consecutiveCorrectCount ?: 0,
+                                averagePronunciationScore = existing?.averagePronunciationScore
+                                    ?.takeIf { it > 0 } ?: syncedScore
                             )
                         }
                         if (localWords.isNotEmpty()) {
@@ -327,24 +369,62 @@ class SenseiRepository(
             nowMs = nowMs
         )
 
-        // Persist immediately to Room so offline practice updates VocabularyWord without waiting for network.
+        // Persist immediately to Room so offline practice updates VocabularyWord and logs frequency atomically.
+        val clampedAttemptScore = pronunciationScore.toInt().coerceIn(0, 100)
+        val remembered = clampedAttemptScore >= 70
         localDao?.let { dao ->
-            dao.insertOrUpdate(
-                VocabularyWord(
-                    id = existingLocal?.id ?: 0,
-                    word = word,
-                    translation = translation.ifBlank { existingLocal?.translation.orEmpty() },
-                    phonetics = phonetic.ifBlank { existingLocal?.phonetics.orEmpty() },
+            if (existingLocal != null) {
+                val mergedTranslation = translation.ifBlank { existingLocal.translation }
+                val mergedPhonetics = phonetic.ifBlank { existingLocal.phonetics }
+                if (mergedTranslation != existingLocal.translation || mergedPhonetics != existingLocal.phonetics) {
+                    dao.updateWord(
+                        existingLocal.copy(
+                            translation = mergedTranslation,
+                            phonetics = mergedPhonetics
+                        )
+                    )
+                }
+                dao.recordPracticeWithLog(
+                    id = existingLocal.id,
                     masteryLevel = effectiveMastery,
-                    language = language,
                     pronunciationScore = effectiveScore,
-                    practiceCount = (existingLocal?.practiceCount ?: 0) + 1,
-                    remoteId = existingLocal?.remoteId.orEmpty(),
-                    lastPracticedAt = nowMs,
+                    remembered = remembered,
+                    practiceMode = PracticeMode.COACH,
+                    practicedAt = nowMs,
                     nextReviewAt = schedule.nextReviewAtMs,
                     intervalDays = schedule.nextIntervalDays
                 )
-            )
+            } else {
+                val insertedId = dao.insertOrUpdate(
+                    VocabularyWord(
+                        word = word,
+                        translation = translation,
+                        phonetics = phonetic,
+                        masteryLevel = effectiveMastery,
+                        language = language,
+                        pronunciationScore = effectiveScore,
+                        practiceCount = 1,
+                        remoteId = "",
+                        lastPracticedAt = nowMs,
+                        nextReviewAt = schedule.nextReviewAtMs,
+                        intervalDays = schedule.nextIntervalDays,
+                        createdAt = nowMs,
+                        successfulPracticeCount = if (remembered) 1 else 0,
+                        consecutiveCorrectCount = if (remembered) 1 else 0,
+                        averagePronunciationScore = clampedAttemptScore
+                    )
+                ).toInt()
+                dao.insertPracticeLogInternal(
+                    VocabularyPracticeLog(
+                        wordId = insertedId,
+                        practicedAt = nowMs,
+                        pronunciationScore = clampedAttemptScore,
+                        masteryLevelAfter = effectiveMastery,
+                        remembered = remembered,
+                        practiceMode = PracticeMode.COACH
+                    )
+                )
+            }
         }
 
         if (!isCloudSignedIn) {
@@ -420,10 +500,12 @@ class SenseiRepository(
             minOf(localWord.pronunciationScore, 65).coerceIn(0, 100)
         }
 
-        localDao?.recordPracticeAttempt(
+        localDao?.recordPracticeWithLog(
             id = localWord.id,
             masteryLevel = nextLevel,
             pronunciationScore = adjustedScore,
+            remembered = remembered,
+            practiceMode = PracticeMode.FLASHCARD,
             practicedAt = nowMs,
             nextReviewAt = schedule.nextReviewAtMs,
             intervalDays = schedule.nextIntervalDays
@@ -460,10 +542,12 @@ class SenseiRepository(
                     pronunciationScore = newScore.toInt(),
                     nowMs = nowMs
                 )
-                localDao.recordPracticeAttempt(
+                localDao.recordPracticeWithLog(
                     id = localWord.id,
                     masteryLevel = newLevel.toInt(),
                     pronunciationScore = newScore.toInt().coerceIn(0, 100),
+                    remembered = newScore >= 70L,
+                    practiceMode = PracticeMode.SCORE_UPDATE,
                     practicedAt = nowMs,
                     nextReviewAt = schedule.nextReviewAtMs,
                     intervalDays = schedule.nextIntervalDays
@@ -489,10 +573,12 @@ class SenseiRepository(
                     pronunciationScore = newScore.toInt(),
                     nowMs = nowMs
                 )
-                localDao.recordPracticeAttempt(
+                localDao.recordPracticeWithLog(
                     id = localWord.id,
                     masteryLevel = newLevel.toInt(),
                     pronunciationScore = newScore.toInt().coerceIn(0, 100),
+                    remembered = newScore >= 70L,
+                    practiceMode = PracticeMode.SCORE_UPDATE,
                     practicedAt = nowMs,
                     nextReviewAt = schedule.nextReviewAtMs,
                     intervalDays = schedule.nextIntervalDays

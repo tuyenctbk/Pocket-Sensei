@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">標準AI</string>
     <string name="quota_tier_eco_badge">節能輕量AI</string>
     <string name="quota_tier_local_badge">本機教練 ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d小時%2$d分鐘</string>
+    <string name="quota_countdown_m_format">%1$d分鐘</string>
+    <string name="topic_pack_default_topic">旅行對話</string>
 </resources>

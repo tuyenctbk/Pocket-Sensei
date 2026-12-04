@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">표준 AI</string>
     <string name="quota_tier_eco_badge">에코 라이트 AI</string>
     <string name="quota_tier_local_badge">로컬 코치 ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d시간 %2$d분</string>
+    <string name="quota_countdown_m_format">%1$d분</string>
+    <string name="topic_pack_default_topic">여행 회화</string>
 </resources>

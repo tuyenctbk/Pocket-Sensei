@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">AI Tiêu chuẩn</string>
     <string name="quota_tier_eco_badge">AI Eco Lite</string>
     <string name="quota_tier_local_badge">Huấn luyện viên nội bộ ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d giờ %2$d phút</string>
+    <string name="quota_countdown_m_format">%1$d phút</string>
+    <string name="topic_pack_default_topic">Hội thoại du lịch</string>
 </resources>

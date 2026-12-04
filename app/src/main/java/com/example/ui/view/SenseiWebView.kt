@@ -92,14 +92,37 @@ class SenseiViewController(private val context: Context) {
         this.webView = view
     }
 
+    fun detachWebView(view: WebView) {
+        if (this.webView === view) {
+            this.webView = null
+            this.isReady = false
+        }
+    }
+
+    private fun localizedLabelForMood(mood: String): String {
+        val resId = when (mood) {
+            "listening" -> com.example.R.string.mood_listening
+            "speaking" -> com.example.R.string.mood_speaking
+            "praising" -> com.example.R.string.mood_praising
+            "thinking" -> com.example.R.string.mood_thinking
+            "correcting" -> com.example.R.string.mood_correcting
+            else -> com.example.R.string.mood_idle
+        }
+        return context.getString(resId)
+    }
+
     fun markReady() {
         isReady = true
         val readyLabel = JSONObject.quote(context.getString(com.example.R.string.mood_idle))
         val speakingLabel = JSONObject.quote(context.getString(com.example.R.string.mood_speaking))
+        val listeningLabel = JSONObject.quote(context.getString(com.example.R.string.mood_listening))
+        val praisingLabel = JSONObject.quote(context.getString(com.example.R.string.mood_praising))
+        val thinkingLabel = JSONObject.quote(context.getString(com.example.R.string.mood_thinking))
+        val correctingLabel = JSONObject.quote(context.getString(com.example.R.string.mood_correcting))
         val view = webView ?: return
         view.post {
             view.evaluateJavascript(
-                "window.Sensei && window.Sensei.setDefaultLabels && window.Sensei.setDefaultLabels($readyLabel, $speakingLabel)",
+                "window.Sensei && window.Sensei.setDefaultLabels && window.Sensei.setDefaultLabels($readyLabel, $speakingLabel, $listeningLabel, $praisingLabel, $thinkingLabel, $correctingLabel)",
                 null
             )
             while (true) {
@@ -125,16 +148,11 @@ class SenseiViewController(private val context: Context) {
 
     fun setMood(mood: String, localizedLabel: String? = null) {
         _mood.value = mood
-        if (!localizedLabel.isNullOrBlank()) {
-            _moodLabel.value = localizedLabel
-        }
+        val resolvedLabel = localizedLabel?.takeIf { it.isNotBlank() } ?: localizedLabelForMood(mood)
+        _moodLabel.value = resolvedLabel
         val quotedMood = JSONObject.quote(mood)
-        if (localizedLabel != null) {
-            val quotedLabel = JSONObject.quote(localizedLabel)
-            enqueueOrRun("window.Sensei && window.Sensei.setMood($quotedMood, $quotedLabel)")
-        } else {
-            enqueueOrRun("window.Sensei && window.Sensei.setMood($quotedMood)")
-        }
+        val quotedLabel = JSONObject.quote(resolvedLabel)
+        enqueueOrRun("window.Sensei && window.Sensei.setMood($quotedMood, $quotedLabel)")
     }
 
     fun speak(durationMs: Long, text: String) {
@@ -147,9 +165,11 @@ class SenseiViewController(private val context: Context) {
     }
 
     fun praise() {
+        val praiseLabel = context.getString(com.example.R.string.mood_praising)
         _mood.value = "praising"
-        _moodLabel.value = context.getString(com.example.R.string.mood_praising)
-        enqueueOrRun("window.Sensei && window.Sensei.praise()")
+        _moodLabel.value = praiseLabel
+        val quotedLabel = JSONObject.quote(praiseLabel)
+        enqueueOrRun("window.Sensei && window.Sensei.praise($quotedLabel)")
     }
 
     fun playChime(kind: String = "success") {
@@ -242,6 +262,7 @@ fun Sensei3DView(
             onRelease = { webView ->
                 // Free the WebView's native renderer resources; otherwise each recomposition-driven
                 // dispose leaks a Chromium instance.
+                controller.detachWebView(webView)
                 webView.stopLoading()
                 webView.removeJavascriptInterface("SenseiBridge")
                 webView.destroy()
@@ -308,6 +329,9 @@ private fun SenseiNativeStage(
         label = "senseiPulse"
     )
 
+    val collarPath = remember { Path() }
+    val beardPath = remember { Path() }
+
     Box(
         modifier = modifier.background(
             Brush.radialGradient(
@@ -371,11 +395,10 @@ private fun SenseiNativeStage(
                 cornerRadius = CornerRadius(18f * s, 18f * s)
             )
             // Gi collar V
-            val collarPath = Path().apply {
-                moveTo(cx - 12f * s, cy + 20f * s + bobY)
-                lineTo(cx, cy + 38f * s + bobY)
-                lineTo(cx + 12f * s, cy + 20f * s + bobY)
-            }
+            collarPath.reset()
+            collarPath.moveTo(cx - 12f * s, cy + 20f * s + bobY)
+            collarPath.lineTo(cx, cy + 38f * s + bobY)
+            collarPath.lineTo(cx + 12f * s, cy + 20f * s + bobY)
             drawPath(collarPath, color = Color(0xFFF8FAFC), style = Stroke(width = 2.8f * s))
 
             // Obi belt
@@ -460,11 +483,10 @@ private fun SenseiNativeStage(
             }
 
             // Beard
-            val beardPath = Path().apply {
-                moveTo(cx - 22f * s, headCy + 14f * s)
-                quadraticTo(cx, headCy + 46f * s, cx + 22f * s, headCy + 14f * s)
-                close()
-            }
+            beardPath.reset()
+            beardPath.moveTo(cx - 22f * s, headCy + 14f * s)
+            beardPath.quadraticTo(cx, headCy + 46f * s, cx + 22f * s, headCy + 14f * s)
+            beardPath.close()
             drawPath(beardPath, color = Color(0xFFE2E8F0))
 
             // Mouth (lip-sync when speaking)

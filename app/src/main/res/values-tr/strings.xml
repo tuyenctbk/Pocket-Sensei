@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">Standart Yapay Zeka</string>
     <string name="quota_tier_eco_badge">Eco Lite Yapay Zeka</string>
     <string name="quota_tier_local_badge">Yerel Koç ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d sa %2$d dk</string>
+    <string name="quota_countdown_m_format">%1$d dk</string>
+    <string name="topic_pack_default_topic">Seyahat Sohbeti</string>
 </resources>

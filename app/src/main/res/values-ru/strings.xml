@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">Стандартный ИИ</string>
     <string name="quota_tier_eco_badge">Эко Лайт ИИ</string>
     <string name="quota_tier_local_badge">Локальный тренер ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d ч %2$d мин</string>
+    <string name="quota_countdown_m_format">%1$d мин</string>
+    <string name="topic_pack_default_topic">Разговор в путешествии</string>
 </resources>

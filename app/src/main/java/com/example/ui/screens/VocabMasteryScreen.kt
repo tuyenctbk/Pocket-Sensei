@@ -308,8 +308,8 @@ fun VocabMasteryContent(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Language Filter Chips
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val filters = listOf(
+            val languageFilters = remember {
+                listOf(
                     "All",
                     "Japanese",
                     "French",
@@ -320,7 +320,9 @@ fun VocabMasteryContent(
                     "Italian",
                     "English"
                 )
-                items(filters) { lang ->
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(languageFilters, key = { it }) { lang ->
                     FilterChip(
                         selected = filterLanguage == lang,
                         onClick = { filterLanguage = lang },
@@ -861,14 +863,15 @@ private fun VocabularyWordFlashcardDialog(
             remembered = true
         )
     }
-    val flipScale by animateFloatAsState(
-        targetValue = if (isFlipped) 1.02f else 1.0f,
+    val flipRotation by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
         ),
-        label = "flashcardFlipScale"
+        label = "flashcardFlipRotation"
     )
+    val showBackContent = flipRotation >= 90f
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -896,22 +899,25 @@ private fun VocabularyWordFlashcardDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
-                            scaleX = flipScale
-                            scaleY = flipScale
+                            rotationY = flipRotation
+                            cameraDistance = 12f * density
                         }
                         .clickable { isFlipped = !isFlipped },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isFlipped) Color(0xFF1A1748) else Color(0xFF141233)
+                        containerColor = if (showBackContent) Color(0xFF1A1748) else Color(0xFF141233)
                     ),
                     border = BorderStroke(
-                        width = if (isFlipped) 1.5.dp else 1.dp,
-                        color = if (isFlipped) Color(0xFFFBBF24) else Color(0xFF4F46E5)
+                        width = if (showBackContent) 1.5.dp else 1.dp,
+                        color = if (showBackContent) Color(0xFFFBBF24) else Color(0xFF4F46E5)
                     )
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .graphicsLayer {
+                                rotationY = if (showBackContent) 180f else 0f
+                            }
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -941,7 +947,7 @@ private fun VocabularyWordFlashcardDialog(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        AnimatedVisibility(visible = isFlipped) {
+                        if (showBackContent) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     text = stringResource(R.string.vocab_meaning_label),
@@ -957,9 +963,7 @@ private fun VocabularyWordFlashcardDialog(
                                     modifier = Modifier.padding(top = 2.dp)
                                 )
                             }
-                        }
-
-                        if (!isFlipped) {
+                        } else {
                             Text(
                                 text = stringResource(R.string.vocab_tap_to_reveal),
                                 fontSize = 11.sp,

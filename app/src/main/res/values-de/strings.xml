@@ -579,4 +579,7 @@
     <string name="quota_tier_primary_badge">Standard-KI</string>
     <string name="quota_tier_eco_badge">Öko-Lite-KI</string>
     <string name="quota_tier_local_badge">Lokaler Coach (0 $)</string>
+    <string name="quota_countdown_hm_format">%1$d Std. %2$d Min.</string>
+    <string name="quota_countdown_m_format">%1$d Min.</string>
+    <string name="topic_pack_default_topic">Reisegespräch</string>
 </resources>

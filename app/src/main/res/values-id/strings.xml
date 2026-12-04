@@ -577,6 +577,9 @@
     <string name="quota_guest_unlock_btn">Masuk untuk Membuka</string>
     <string name="quota_eco_mode_active_badge">Eco Lite Aktif</string>
     <string name="quota_tier_primary_badge">AI Standar</string>
-    <string name="quota_tier_eco_badge">Eco Lite AI</string>
+    <string name="quota_tier_eco_badge">AI Eco Lite</string>
     <string name="quota_tier_local_badge">Pelatih Lokal ($0)</string>
+    <string name="quota_countdown_hm_format">%1$d j %2$d m</string>
+    <string name="quota_countdown_m_format">%1$d m</string>
+    <string name="topic_pack_default_topic">Percakapan Perjalanan</string>
 </resources>

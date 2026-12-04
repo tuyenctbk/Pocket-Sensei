@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -113,6 +117,7 @@ fun CanvasWaveformVisualizer(
     val upperEnvelopePath = remember { androidx.compose.ui.graphics.Path() }
     val lowerEnvelopePath = remember { androidx.compose.ui.graphics.Path() }
     val areaEnvelopePath = remember { androidx.compose.ui.graphics.Path() }
+    val pointBuffers = remember { object { var xs = FloatArray(0); var tops = FloatArray(0); var bottoms = FloatArray(0) } }
 
     Canvas(
         modifier = modifier
@@ -121,6 +126,14 @@ fun CanvasWaveformVisualizer(
             .testTag("canvas_waveform_visualizer")
     ) {
         val barCount = samples.size.coerceAtLeast(16)
+        if (pointBuffers.xs.size != barCount) {
+            pointBuffers.xs = FloatArray(barCount)
+            pointBuffers.tops = FloatArray(barCount)
+            pointBuffers.bottoms = FloatArray(barCount)
+        }
+        val xs = pointBuffers.xs
+        val tops = pointBuffers.tops
+        val bottoms = pointBuffers.bottoms
         val gapPx = 4.dp.toPx()
         val totalGap = gapPx * (barCount - 1)
         val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(2.dp.toPx())
@@ -147,9 +160,6 @@ fun CanvasWaveformVisualizer(
             strokeWidth = 1.dp.toPx()
         )
 
-        val upperPoints = ArrayList<Offset>(barCount)
-        val lowerPoints = ArrayList<Offset>(barCount)
-
         for (i in 0 until barCount) {
             val amp = samples.getOrElse(i) { 0.08f }.coerceIn(0.05f, 1f)
             val effectiveAmp = if (isListening) amp else (0.08f + (i % 3) * 0.03f)
@@ -157,37 +167,29 @@ fun CanvasWaveformVisualizer(
             val x = i * (barWidth + gapPx)
             val top = centerY - (barHeight / 2f)
             val bottom = centerY + (barHeight / 2f)
-            val peakCenterX = x + barWidth / 2f
-
-            upperPoints.add(Offset(peakCenterX, top))
-            lowerPoints.add(Offset(peakCenterX, bottom))
+            xs[i] = x + barWidth / 2f
+            tops[i] = top
+            bottoms[i] = bottom
         }
 
         upperEnvelopePath.reset()
         lowerEnvelopePath.reset()
         areaEnvelopePath.reset()
 
-        if (upperPoints.isNotEmpty()) {
-            upperEnvelopePath.moveTo(upperPoints.first().x, upperPoints.first().y)
-            lowerEnvelopePath.moveTo(lowerPoints.first().x, lowerPoints.first().y)
-            areaEnvelopePath.moveTo(upperPoints.first().x, upperPoints.first().y)
+        if (barCount > 0) {
+            upperEnvelopePath.moveTo(xs[0], tops[0])
+            lowerEnvelopePath.moveTo(xs[0], bottoms[0])
+            areaEnvelopePath.moveTo(xs[0], tops[0])
 
-            for (i in 0 until upperPoints.size - 1) {
-                val u0 = upperPoints[i]
-                val u1 = upperPoints[i + 1]
-                val uMidX = (u0.x + u1.x) / 2f
-                upperEnvelopePath.cubicTo(uMidX, u0.y, uMidX, u1.y, u1.x, u1.y)
-                areaEnvelopePath.cubicTo(uMidX, u0.y, uMidX, u1.y, u1.x, u1.y)
-
-                val l0 = lowerPoints[i]
-                val l1 = lowerPoints[i + 1]
-                val lMidX = (l0.x + l1.x) / 2f
-                lowerEnvelopePath.cubicTo(lMidX, l0.y, lMidX, l1.y, l1.x, l1.y)
+            for (i in 0 until barCount - 1) {
+                val uMidX = (xs[i] + xs[i + 1]) / 2f
+                upperEnvelopePath.cubicTo(uMidX, tops[i], uMidX, tops[i + 1], xs[i + 1], tops[i + 1])
+                areaEnvelopePath.cubicTo(uMidX, tops[i], uMidX, tops[i + 1], xs[i + 1], tops[i + 1])
+                lowerEnvelopePath.cubicTo(uMidX, bottoms[i], uMidX, bottoms[i + 1], xs[i + 1], bottoms[i + 1])
             }
 
-            for (i in lowerPoints.size - 1 downTo 0) {
-                val pt = lowerPoints[i]
-                areaEnvelopePath.lineTo(pt.x, pt.y)
+            for (i in barCount - 1 downTo 0) {
+                areaEnvelopePath.lineTo(xs[i], bottoms[i])
             }
             areaEnvelopePath.close()
         }
@@ -698,6 +700,13 @@ fun DojoBlitzGameDialog(
     val initialPrompt = stringResource(R.string.blitz_initial_feedback)
     var lastFeedback by remember { mutableStateOf(initialPrompt) }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            speechManager.stopListening()
+            speechManager.stopSpeaking()
+        }
+    }
+
     LaunchedEffect(gameFinished) {
         if (!gameFinished) {
             while (secondsLeft > 0 && !gameFinished) {
@@ -705,9 +714,12 @@ fun DojoBlitzGameDialog(
                 secondsLeft -= 1
             }
             if (!gameFinished) {
+                speechManager.stopListening()
                 gameFinished = true
                 onGameFinished(score, clearedCount)
             }
+        } else {
+            speechManager.stopListening()
         }
     }
 
@@ -774,13 +786,18 @@ fun DojoBlitzGameDialog(
                         Text(stringResource(R.string.blitz_combo_label, combo.coerceAtLeast(1)), color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
 
+                    val animatedTimerProgress by animateFloatAsState(
+                        targetValue = (secondsLeft / 45f).coerceIn(0f, 1f),
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        label = "blitzTimerProgress"
+                    )
                     LinearProgressIndicator(
-                        progress = { secondsLeft / 45f },
+                        progress = { animatedTimerProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = Color(0xFF34D399),
+                        color = if (secondsLeft <= 10) Color(0xFFF87171) else Color(0xFF34D399),
                         trackColor = Color(0xFF312E81)
                     )
 
@@ -921,6 +938,7 @@ fun DojoBlitzGameDialog(
                 TextButton(
                     onClick = {
                         if (!gameFinished) {
+                            speechManager.stopListening()
                             gameFinished = true
                             onGameFinished(score, clearedCount)
                         }
