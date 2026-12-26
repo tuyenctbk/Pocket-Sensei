@@ -1181,11 +1181,11 @@ class MainViewModel(
                 val localDb = SenseiLocalDatabase.getInstance(ctx)
                 val repository = SenseiRepository(ctx)
                 val firestoreDb = if (isFirebaseInitialized) {
-                    runCatching {
-                        FirebaseFirestore.getInstance(
-                            ctx.getString(R.string.firestore_database_id)
-                        )
-                    }.getOrNull()
+                    ctx.getString(R.string.firestore_database_id)
+                        .takeIf { it.isNotBlank() }
+                        ?.let { databaseId ->
+                            runCatching { FirebaseFirestore.getInstance(databaseId) }.getOrNull()
+                        }
                 } else {
                     null
                 }

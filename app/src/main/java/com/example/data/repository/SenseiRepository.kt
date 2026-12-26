@@ -45,13 +45,7 @@ class SenseiRepository(
 ) {
 
     constructor(context: Context) : this(
-        db = if (FirebaseApp.getApps(context.applicationContext).isNotEmpty()) {
-            FirebaseFirestore.getInstance(
-                context.applicationContext.getString(R.string.firestore_database_id)
-            )
-        } else {
-            null
-        },
+        db = resolveFirestore(context.applicationContext),
         localDao = SenseiLocalDatabase.getInstance(context.applicationContext).vocabularyWordDao(),
         defaultStudentName = context.applicationContext.getString(R.string.profile_default_name),
         practiceLogDao = SenseiLocalDatabase.getInstance(context.applicationContext).vocabularyPracticeLogDao()
@@ -793,3 +787,9 @@ class SenseiRepository(
     }
 }
 
+private fun resolveFirestore(context: Context): FirebaseFirestore? {
+    if (FirebaseApp.getApps(context).isEmpty()) return null
+    val databaseId = context.getString(R.string.firestore_database_id)
+    if (databaseId.isBlank()) return null
+    return runCatching { FirebaseFirestore.getInstance(databaseId) }.getOrNull()
+}

@@ -35,7 +35,7 @@ abstract class FirestoreEmulatorTestBase {
         org.junit.Assume.assumeTrue("Firebase Auth emulator is not running", isAuthEmulatorRunning())
         val context = ApplicationProvider.getApplicationContext<Context>()
         val resId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
-        databaseId = if (resId != 0) context.getString(resId) else "ai-studio-android-pocketse-62439ca4-7252-4903-8fc9-5811e68d8c6f"
+        databaseId = (if (resId != 0) context.getString(resId) else "").ifBlank { "(default)" }
 
         val app = if (FirebaseApp.getApps(context).isEmpty()) {
             val newApp = FirebaseApp.initializeApp(
