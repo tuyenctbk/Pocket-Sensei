@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -34,11 +35,14 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
+    private val pendingStartTabState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // MANDATORY: Configure App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)
+        pendingStartTabState.value = intent?.getStringExtra(EXTRA_START_TAB)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -51,15 +55,34 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    PocketSenseiApp()
+                    val pendingStartTab by pendingStartTabState
+                    PocketSenseiApp(
+                        initialStartTabKey = pendingStartTab,
+                        onStartTabHandled = { pendingStartTabState.value = null }
+                    )
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_START_TAB)?.let { tabKey ->
+            pendingStartTabState.value = tabKey
+        }
+    }
+
+    companion object {
+        const val EXTRA_START_TAB = "extra_start_tab"
+    }
 }
 
 @Composable
-fun PocketSenseiApp() {
+fun PocketSenseiApp(
+    initialStartTabKey: String? = null,
+    onStartTabHandled: () -> Unit = {}
+) {
     val appContext = LocalContext.current.applicationContext
     var showSplash by remember { mutableStateOf(true) }
     var showOnboarding by remember {
@@ -141,6 +164,8 @@ fun PocketSenseiApp() {
             }
             HomeScreen(
                 viewModel = viewModel,
+                initialTabKey = initialStartTabKey,
+                onInitialTabHandled = onStartTabHandled,
                 onReplayOnboarding = {
                     pendingOnboardingLanguage = viewModel.targetLanguage.value
                     showOnboarding = true

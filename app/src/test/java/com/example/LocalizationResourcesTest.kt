@@ -374,7 +374,45 @@ class LocalizationResourcesTest {
                 R.string.quota_tier_primary_badge,
                 R.string.quota_tier_eco_badge,
                 R.string.quota_tier_local_badge,
-                R.string.topic_pack_default_topic
+                R.string.topic_pack_default_topic,
+                R.string.difficulty_roleplay,
+                R.string.backup_err_export_failed,
+                R.string.backup_err_backup_failed,
+                R.string.backup_err_import_failed,
+                R.string.backup_err_invalid_json,
+                R.string.backup_err_open_write,
+                R.string.backup_err_open_read,
+                R.string.vocab_btn_listen_quiz,
+                R.string.vocab_btn_hands_free,
+                R.string.vocab_listening_quiz_title,
+                R.string.vocab_listening_quiz_prompt,
+                R.string.vocab_listening_btn_replay,
+                R.string.vocab_listening_btn_hint,
+                R.string.hands_free_title,
+                R.string.hands_free_phase_paused,
+                R.string.hands_free_phase_listening,
+                R.string.hands_free_phase_recall,
+                R.string.hands_free_phase_meaning,
+                R.string.hands_free_recall_hint,
+                R.string.hands_free_cd_prev,
+                R.string.hands_free_cd_play,
+                R.string.hands_free_cd_pause,
+                R.string.hands_free_cd_next,
+                R.string.hands_free_opt_repeat_slow,
+                R.string.hands_free_opt_loop,
+                R.string.hands_free_opt_shuffle,
+                R.string.badges_card_title,
+                R.string.badges_all_unlocked,
+                R.string.badges_status_unlocked,
+                R.string.badge_xp_300,
+                R.string.badge_xp_1000,
+                R.string.badge_xp_2500,
+                R.string.badge_streak_3,
+                R.string.badge_streak_7,
+                R.string.badge_streak_30,
+                R.string.badge_mastery_5,
+                R.string.badge_mastery_20,
+                R.string.badge_mastery_50
             )
             for (resId in extraNonFormatIds) {
                 val value = localizedContext.getString(resId)
@@ -392,6 +430,52 @@ class LocalizationResourcesTest {
             assertTrue(localizedContext.getString(R.string.quota_countdown_hm_format, 4, 15).contains(num(4)))
             assertTrue(localizedContext.getString(R.string.quota_countdown_hm_format, 4, 15).contains(num(15)))
             assertTrue(localizedContext.getString(R.string.quota_countdown_m_format, 42).contains(num(42)))
+            assertTrue(localizedContext.getString(R.string.league_rank_format, 3).contains(num(3)))
+            assertTrue(localizedContext.getString(R.string.league_quest_progress_format, 2, 5).contains(num(2)))
+            assertTrue(localizedContext.getString(R.string.league_quest_progress_format, 2, 5).contains(num(5)))
+            assertTrue(localizedContext.getString(R.string.roleplay_reply_chip_format, "Hello").contains("Hello"))
+            assertTrue(localizedContext.getString(R.string.session_feedback_format, "Great job").contains("Great job"))
+            assertTrue(localizedContext.getString(R.string.bullet_item_format, "Item").contains("Item"))
+            assertTrue(localizedContext.getString(R.string.profile_event_row_format, "XP", "Bonus").contains("Bonus"))
+            assertTrue(localizedContext.getString(R.string.vocab_listening_quiz_hint_chars, 8).contains(num(8)))
+            assertTrue(localizedContext.getString(R.string.hands_free_progress_format, 2, 6).contains(num(2)))
+            assertTrue(localizedContext.getString(R.string.hands_free_progress_format, 2, 6).contains(num(6)))
+            assertTrue(localizedContext.getString(R.string.hands_free_listened_count, 4).contains(num(4)))
+            assertTrue(localizedContext.getString(R.string.badges_unlocked_summary, 3, 9).contains(num(3)))
+            assertTrue(localizedContext.getString(R.string.badges_unlocked_summary, 3, 9).contains(num(9)))
+            assertTrue(localizedContext.getString(R.string.badges_next_hint, "300 XP", 45).contains("300 XP"))
+            assertTrue(localizedContext.getString(R.string.badges_next_hint, "300 XP", 45).contains(num(45)))
+        }
+    }
+
+    @Test
+    fun `all 21 locale resource files have exact string key parity with base values`() {
+        val resRoot = listOf(File("app/src/main/res"), File("src/main/res")).firstOrNull { it.isDirectory }
+            ?: error("Could not locate res directory from ${File(".").absolutePath}")
+
+        val nameRegex = Regex("""<string\s+name="([^"]+)"""")
+        fun extractKeys(file: File): Set<String> =
+            nameRegex.findAll(file.readText(Charsets.UTF_8)).map { it.groupValues[1] }.toSet()
+
+        val baseFile = File(resRoot, "values/strings.xml")
+        assertTrue("Base values/strings.xml must exist", baseFile.exists())
+        val baseKeys = extractKeys(baseFile)
+        assertTrue("Expected at least 700 keys in base strings.xml, got ${baseKeys.size}", baseKeys.size >= 700)
+
+        val qualifierDirs = listOf(
+            "values-ja", "values-es", "values-fr", "values-de", "values-ko",
+            "values-zh-rCN", "values-zh-rTW", "values-it", "values-pt-rBR", "values-ru",
+            "values-ar", "values-hi", "values-vi", "values-th", "values-id",
+            "values-tr", "values-pl", "values-nl", "values-uk", "values-sv"
+        )
+        for (dirName in qualifierDirs) {
+            val file = File(resRoot, "$dirName/strings.xml")
+            assertTrue("Missing $dirName/strings.xml", file.exists())
+            val keys = extractKeys(file)
+            val missing = baseKeys - keys
+            val extra = keys - baseKeys
+            assertTrue("Missing keys in $dirName: $missing", missing.isEmpty())
+            assertTrue("Extra keys in $dirName: $extra", extra.isEmpty())
         }
     }
 

@@ -348,7 +348,8 @@ class SenseiRepository(
         translation: String,
         phonetic: String,
         language: String,
-        pronunciationScore: Long
+        pronunciationScore: Long,
+        practiceMode: PracticeMode = PracticeMode.COACH
     ): Result<String> {
         val masteryInt = masteryLevelForScore(pronunciationScore.toInt())
         val existingLocal = localDao?.findByWordAndLanguage(word, language)
@@ -385,7 +386,7 @@ class SenseiRepository(
                     masteryLevel = effectiveMastery,
                     pronunciationScore = effectiveScore,
                     remembered = remembered,
-                    practiceMode = PracticeMode.COACH,
+                    practiceMode = practiceMode,
                     practicedAt = nowMs,
                     nextReviewAt = schedule.nextReviewAtMs,
                     intervalDays = schedule.nextIntervalDays,
@@ -418,7 +419,7 @@ class SenseiRepository(
                         pronunciationScore = clampedAttemptScore,
                         masteryLevelAfter = effectiveMastery,
                         remembered = remembered,
-                        practiceMode = PracticeMode.COACH
+                        practiceMode = practiceMode
                     )
                 )
             }
@@ -534,6 +535,64 @@ class SenseiRepository(
         }
     }
 
+    suspend fun updateLocalVocabWord(word: VocabularyWord): Result<Unit> {
+        val cleanedWord = word.word.trim()
+        if (cleanedWord.isBlank()) {
+            return Result.failure(IllegalArgumentException("Word cannot be blank"))
+        }
+        val updated = word.copy(
+            word = cleanedWord,
+            translation = word.translation.trim(),
+            phonetics = word.phonetics.trim(),
+            language = word.language.trim().ifBlank { "Japanese" },
+            masteryLevel = word.masteryLevel.coerceIn(1, 5)
+        )
+        localDao?.updateWord(updated)
+
+        val uid = if (isCloudSignedIn) auth?.currentUser?.uid else null
+        if (uid == null || updated.remoteId.isBlank()) return Result.success(Unit)
+        val docRef = db!!.collection("users").document(uid).collection("vocab").document(updated.remoteId)
+        return try {
+            docRef.update(
+                mapOf(
+                    "word" to updated.word,
+                    "translation" to updated.translation,
+                    "phonetic" to updated.phonetics,
+                    "language" to updated.language,
+                    "masteryLevel" to updated.masteryLevel.toLong(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteLocalVocabWord(word: VocabularyWord): Result<Unit> {
+        if (word.id > 0) {
+            localDao?.deleteWordById(word.id)
+        } else {
+            localDao?.deleteWord(word)
+        }
+
+        val uid = if (isCloudSignedIn) auth?.currentUser?.uid else null
+        if (uid == null || word.remoteId.isBlank()) return Result.success(Unit)
+        val docRef = db!!.collection("users").document(uid).collection("vocab").document(word.remoteId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateVocabScore(vocabId: String, newScore: Long): Result<Unit> {
         val newLevel = masteryLevelForScore(newScore.toInt()).toLong()
         if (!isCloudSignedIn) {
@@ -603,6 +662,14 @@ class SenseiRepository(
             score >= 75 -> 3
             score >= 60 -> 2
             else -> 1
+        }
+
+        fun tierKeyForXp(xp: Long): String = when {
+            xp >= 2500 -> "Black Belt Sensei"
+            xp >= 1500 -> "Gold Tier"
+            xp >= 800 -> "Silver Tier"
+            xp >= 300 -> "Bronze Tier"
+            else -> "White Belt"
         }
     }
 
@@ -696,13 +763,7 @@ class SenseiRepository(
             emitAll(
                 localProfileFlow.map { profile ->
                     val myXp = (profile.wordsMastered * 50L) + (profile.totalMinutesPracticed * 20L)
-                    val myTier = when {
-                        myXp >= 2500 -> "Black Belt Sensei"
-                        myXp >= 1500 -> "Gold Tier"
-                        myXp >= 800 -> "Silver Tier"
-                        myXp >= 300 -> "Bronze Tier"
-                        else -> "White Belt"
-                    }
+                    val myTier = tierKeyForXp(myXp)
                     val me = LeaderboardEntry(
                         userId = profile.userId,
                         displayName = profile.displayName.ifBlank { defaultStudentName },
@@ -759,13 +820,7 @@ class SenseiRepository(
                 (profile.wordsMastered * 50L) + (profile.totalMinutesPracticed * 20L)
             }
             val newXp = currentXp + additionalXp
-            val tier = when {
-                newXp >= 2500 -> "Black Belt Sensei"
-                newXp >= 1500 -> "Gold Tier"
-                newXp >= 800 -> "Silver Tier"
-                newXp >= 300 -> "Bronze Tier"
-                else -> "White Belt"
-            }
+            val tier = tierKeyForXp(newXp)
             val payload = mapOf(
                 "userId" to uid,
                 "displayName" to (profile.displayName.ifBlank { defaultStudentName }),
@@ -785,6 +840,7 @@ class SenseiRepository(
             Result.failure(e)
         }
     }
+
 }
 
 private fun resolveFirestore(context: Context): FirebaseFirestore? {

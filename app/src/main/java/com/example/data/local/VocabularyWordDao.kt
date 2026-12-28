@@ -46,6 +46,9 @@ interface VocabularyWordDao {
     @Query("SELECT COUNT(*) FROM vocabulary_words WHERE next_review_at <= :nowMs")
     fun observeDueCount(nowMs: Long = System.currentTimeMillis()): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM vocabulary_words WHERE next_review_at <= :nowMs")
+    suspend fun countDueWords(nowMs: Long = System.currentTimeMillis()): Int
+
     @Query(
         "SELECT * FROM vocabulary_words " +
             "ORDER BY practice_count DESC, last_practiced_at DESC " +

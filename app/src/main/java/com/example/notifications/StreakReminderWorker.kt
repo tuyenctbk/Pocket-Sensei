@@ -15,10 +15,68 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.MainActivity
 import com.example.R
-import com.example.analytics.EngagementDecisionEngine
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.widget.DojoWidgetProvider
+import com.example.widget.DojoWidgetSnapshot
+import com.example.widget.DojoWidgetStore
+
+enum class ReminderBodyKind {
+    STREAK_AND_DUE_AND_QUESTS,
+    STREAK_AND_DUE,
+    STREAK_ONLY,
+    DUE_ONLY,
+    QUESTS_READY
+}
+
+data class SmartReminderDecision(
+    val shouldNotify: Boolean,
+    val bodyKind: ReminderBodyKind,
+    val targetTabKey: String
+)
+
+internal object SmartReminderPlanner {
+    fun evaluate(snapshot: DojoWidgetSnapshot): SmartReminderDecision {
+        val hasDue = snapshot.dueVocabCount > 0
+        val hasUnclaimed = snapshot.unclaimedQuestCount > 0
+        val hasPendingQuests = snapshot.completedQuests < snapshot.totalQuests
+
+        if (!snapshot.practicedToday) {
+            val bodyKind = when {
+                hasDue && hasPendingQuests -> ReminderBodyKind.STREAK_AND_DUE_AND_QUESTS
+                hasDue -> ReminderBodyKind.STREAK_AND_DUE
+                else -> ReminderBodyKind.STREAK_ONLY
+            }
+            val targetTab = when {
+                hasUnclaimed -> DojoWidgetSnapshot.TAB_LEAGUE
+                hasDue && snapshot.currentStreak == 0 -> DojoWidgetSnapshot.TAB_VOCAB
+                else -> DojoWidgetSnapshot.TAB_COACH
+            }
+            return SmartReminderDecision(
+                shouldNotify = true,
+                bodyKind = bodyKind,
+                targetTabKey = targetTab
+            )
+        }
+
+        // Streak is already safe today: only nudge gently if quest rewards are waiting or words are due.
+        return when {
+            hasUnclaimed -> SmartReminderDecision(
+                shouldNotify = true,
+                bodyKind = ReminderBodyKind.QUESTS_READY,
+                targetTabKey = DojoWidgetSnapshot.TAB_LEAGUE
+            )
+            hasDue -> SmartReminderDecision(
+                shouldNotify = true,
+                bodyKind = ReminderBodyKind.DUE_ONLY,
+                targetTabKey = DojoWidgetSnapshot.TAB_VOCAB
+            )
+            else -> SmartReminderDecision(
+                shouldNotify = false,
+                bodyKind = ReminderBodyKind.STREAK_ONLY,
+                targetTabKey = DojoWidgetSnapshot.TAB_COACH
+            )
+        }
+    }
+}
 
 class StreakReminderWorker(
     appContext: Context,
@@ -26,25 +84,16 @@ class StreakReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        // Refresh home screen widget snapshot even if notifications are disabled or already satisfied.
+        val snapshot = DojoWidgetStore.loadLiveSnapshot(applicationContext)
+        DojoWidgetProvider.refreshAll(applicationContext, dueVocabOverride = snapshot.dueVocabCount)
+
         if (!StreakReminderPreferences.isEnabled(applicationContext)) {
             return Result.success()
         }
 
-        val prefs = applicationContext.getSharedPreferences(
-            "pocket_sensei_engagement_prefs",
-            Context.MODE_PRIVATE
-        )
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val streakState = EngagementDecisionEngine.computeDailyStreakReadState(
-            lastPracticeDay = prefs.getString("daily_streak_last_day", null),
-            storedStreak = prefs.getInt("daily_streak_count", 0),
-            storedBestStreak = prefs.getInt("daily_streak_best", 0),
-            todayDay = today,
-            storedFreezes = prefs.getInt("daily_streak_freezes", 0)
-        )
-
-        // Never nag if the user already locked in practice today.
-        if (streakState.practicedToday) {
+        val decision = SmartReminderPlanner.evaluate(snapshot)
+        if (!decision.shouldNotify) {
             return Result.success()
         }
 
@@ -60,33 +109,92 @@ class StreakReminderWorker(
 
         ensureChannel(applicationContext)
 
-        val openAppIntent = Intent(applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val primaryIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_START_TAB, decision.targetTabKey)
         }
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
             NOTIFICATION_ID,
-            openAppIntent,
+            primaryIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = applicationContext.getString(R.string.reminder_notif_title)
-        val body = applicationContext.getString(
-            R.string.reminder_notif_body_format,
-            streakState.currentStreak
-        )
+        val title = when (decision.bodyKind) {
+            ReminderBodyKind.QUESTS_READY ->
+                applicationContext.getString(R.string.reminder_notif_title_quests)
+            ReminderBodyKind.DUE_ONLY ->
+                applicationContext.getString(R.string.reminder_notif_title_due)
+            else ->
+                applicationContext.getString(R.string.reminder_notif_title)
+        }
+        val body = when (decision.bodyKind) {
+            ReminderBodyKind.STREAK_AND_DUE_AND_QUESTS -> applicationContext.getString(
+                R.string.reminder_notif_body_full,
+                snapshot.currentStreak,
+                snapshot.dueVocabCount,
+                (snapshot.totalQuests - snapshot.completedQuests).coerceAtLeast(0)
+            )
+            ReminderBodyKind.STREAK_AND_DUE -> applicationContext.getString(
+                R.string.reminder_notif_body_streak_due,
+                snapshot.currentStreak,
+                snapshot.dueVocabCount
+            )
+            ReminderBodyKind.STREAK_ONLY -> applicationContext.getString(
+                R.string.reminder_notif_body_format,
+                snapshot.currentStreak
+            )
+            ReminderBodyKind.DUE_ONLY -> applicationContext.getString(
+                R.string.reminder_notif_body_due_only,
+                snapshot.dueVocabCount
+            )
+            ReminderBodyKind.QUESTS_READY -> applicationContext.getString(
+                R.string.reminder_notif_body_quests_ready,
+                snapshot.unclaimedQuestCount
+            )
+        }
 
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+        val actionLabelRes = when (decision.targetTabKey) {
+            DojoWidgetSnapshot.TAB_VOCAB -> R.string.reminder_notif_action_vocab
+            DojoWidgetSnapshot.TAB_LEAGUE -> R.string.reminder_notif_action_quests
+            else -> R.string.reminder_notif_action_coach
+        }
+
+        val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
+            .addAction(
+                0,
+                applicationContext.getString(actionLabelRes),
+                pendingIntent
+            )
+
+        // Add quick Vocab action when reminding about streak AND due words are also waiting.
+        if (snapshot.dueVocabCount > 0 && decision.targetTabKey != DojoWidgetSnapshot.TAB_VOCAB) {
+            val vocabIntent = Intent(applicationContext, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(MainActivity.EXTRA_START_TAB, DojoWidgetSnapshot.TAB_VOCAB)
+            }
+            val vocabPending = PendingIntent.getActivity(
+                applicationContext,
+                NOTIFICATION_ID + 1,
+                vocabIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                0,
+                applicationContext.getString(R.string.reminder_notif_action_vocab),
+                vocabPending
+            )
+        }
 
         runCatching {
-            NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, builder.build())
         }
         return Result.success()
     }

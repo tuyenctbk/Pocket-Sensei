@@ -12,7 +12,8 @@ import com.example.ai.AiSettingsManager
 import com.example.ai.AiSettingsSnapshot
 import com.example.ai.PronunciationResult
 import com.example.ai.RoleplayTurn
-import com.example.ai.UsageQuotaManager
+import com.example.analytics.DailyQuestManager
+import com.example.analytics.DailyQuestsSnapshot
 import com.example.analytics.DailyStreakState
 import com.example.analytics.EngagementManager
 import com.example.analytics.EngagementPrompt
@@ -25,7 +26,7 @@ import com.example.data.local.CustomPhraseEntity
 import com.example.data.local.CustomScenarioDao
 import com.example.data.local.CustomScenarioEntity
 import com.example.data.local.MasteryDistributionRow
-import com.example.data.local.SenseiLocalDatabase
+import com.example.data.local.PracticeMode
 import com.example.data.local.SpacedRepetitionScheduler
 import com.example.data.local.VocabularyWord
 import com.example.data.local.VocabularyWordWithHistory
@@ -41,9 +42,6 @@ import com.example.notifications.ReminderScheduler
 import com.example.notifications.StreakReminderPreferences
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -51,10 +49,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 
 enum class LearningTab {
     COACH,
@@ -116,6 +114,38 @@ sealed interface RoleplayUiState {
     data class Error(val message: String) : RoleplayUiState
 }
 
+data class RoleplaySessionRecap(
+    val scenarioTitle: String,
+    val scenarioTitleRes: Int = 0,
+    val language: String,
+    val userTurns: Int,
+    val totalMessages: Int,
+    val xpEarned: Int,
+    val savedWordsCount: Int,
+    val lastAccentNote: String = ""
+)
+
+internal fun computeRoleplaySessionRecap(
+    scenario: RoleplayScenario,
+    messages: List<DialogMessage>,
+    sessionSavedWords: Set<String>
+): RoleplaySessionRecap {
+    val userTurns = messages.count { it.isUser }
+    val bonusXp = if (userTurns >= 3) 20 else 0
+    val xpEarned = (userTurns * 25) + bonusXp
+    val latestNote = messages.lastOrNull { !it.isUser && it.accentNote.isNotBlank() }?.accentNote.orEmpty()
+    return RoleplaySessionRecap(
+        scenarioTitle = scenario.title,
+        scenarioTitleRes = scenario.titleRes,
+        language = scenario.language,
+        userTurns = userTurns,
+        totalMessages = messages.size,
+        xpEarned = xpEarned,
+        savedWordsCount = sessionSavedWords.size,
+        lastAccentNote = latestNote
+    )
+}
+
 class MainViewModel(
     private val repository: SenseiRepository,
     private val engagementManager: EngagementManager? = null,
@@ -125,7 +155,8 @@ class MainViewModel(
     private val appContext: Context? = null,
     private val coach: AiSenseiCoach = AiSenseiCoach(cacheDao, aiSettingsManager, appContext),
     private val customPhraseDao: CustomPhraseDao? = null,
-    private val customScenarioDao: CustomScenarioDao? = null
+    private val customScenarioDao: CustomScenarioDao? = null,
+    private val dailyQuestManager: DailyQuestManager = DailyQuestManager(appContext)
 ) : ViewModel() {
 
     private val _currentTab = MutableStateFlow(LearningTab.COACH)
@@ -210,6 +241,17 @@ class MainViewModel(
                 initialValue = emptyList()
             )
 
+    val dueVocabCountState: StateFlow<Int> = localVocabularyState
+        .map { words ->
+            val nowMs = System.currentTimeMillis()
+            words.count { SpacedRepetitionScheduler.isDueForReview(it, nowMs) }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0
+        )
+
     fun observeWordPracticeHistory(wordId: Int): Flow<VocabularyWordWithHistory?> =
         repository.observeWordWithHistory(wordId)
 
@@ -254,6 +296,8 @@ class MainViewModel(
 
     val dailyStreakState: StateFlow<DailyStreakState> =
         engagementManager?.dailyStreakState ?: MutableStateFlow(DailyStreakState()).asStateFlow()
+
+    val dailyQuestsState: StateFlow<DailyQuestsSnapshot> = dailyQuestManager.state
 
     val aiSettingsState: StateFlow<AiSettingsSnapshot> =
         aiSettingsManager?.settings ?: MutableStateFlow(AiSettingsSnapshot()).asStateFlow()
@@ -340,14 +384,12 @@ class MainViewModel(
     private val _roleplayUiState = MutableStateFlow<RoleplayUiState>(RoleplayUiState.Idle)
     val roleplayUiState: StateFlow<RoleplayUiState> = _roleplayUiState.asStateFlow()
 
+    private val _sessionSavedRoleplayWords = MutableStateFlow<Set<String>>(emptySet())
+    private val _roleplaySessionRecap = MutableStateFlow<RoleplaySessionRecap?>(null)
+    val roleplaySessionRecap: StateFlow<RoleplaySessionRecap?> = _roleplaySessionRecap.asStateFlow()
+
     private val _senseiMood = MutableStateFlow("idle")
     val senseiMood: StateFlow<String> = _senseiMood.asStateFlow()
-
-    private var evaluationJob: Job? = null
-    private var roleplayJob: Job? = null
-    private val messageIdCounter = AtomicLong(0L)
-
-    private fun nextMessageId(): String = "msg_${System.currentTimeMillis()}_${messageIdCounter.incrementAndGet()}"
 
     init {
         aiSettingsManager?.let { settingsMgr ->
@@ -401,8 +443,6 @@ class MainViewModel(
     }
 
     fun setTargetLanguage(language: String) {
-        evaluationJob?.cancel()
-        _evaluationState.value = EvaluationUiState.Idle
         _targetLanguage.value = language
         appContext?.let { com.example.ui.screens.OnboardingPreferences.setPreferredLanguage(it, language) }
         engagementManager?.trackEvent("language_changed", "learning", mapOf("language" to language))
@@ -421,7 +461,6 @@ class MainViewModel(
     }
 
     fun selectPhrase(phrase: PracticePhrase) {
-        evaluationJob?.cancel()
         _selectedPhrase.value = phrase
         _evaluationState.value = EvaluationUiState.Idle
     }
@@ -431,11 +470,12 @@ class MainViewModel(
     }
 
     private fun initScenario(scenario: RoleplayScenario) {
-        roleplayJob?.cancel()
         _selectedScenario.value = scenario
         _roleplayUiState.value = RoleplayUiState.Idle
+        _sessionSavedRoleplayWords.value = emptySet()
+        _roleplaySessionRecap.value = null
         val initialMsg = DialogMessage(
-            id = nextMessageId(),
+            id = "msg_0",
             speaker = scenario.senseiRole,
             text = scenario.initialMessage,
             phonetic = scenario.initialPhonetic,
@@ -464,15 +504,12 @@ class MainViewModel(
         measuredPitchContour: List<Int>? = null
     ) {
         if (spokenText.isBlank()) return
-        val languageAtStart = _targetLanguage.value
-        val phraseAtStart = _selectedPhrase.value
-        evaluationJob?.cancel()
-        evaluationJob = viewModelScope.launch {
+        viewModelScope.launch {
             _evaluationState.value = EvaluationUiState.Evaluating
             _senseiMood.value = "thinking"
 
             val result = coach.evaluatePronunciation(
-                targetLanguage = languageAtStart,
+                targetLanguage = _targetLanguage.value,
                 promptOrWord = targetPhrase,
                 spokenTranscript = spokenText,
                 measuredPitchContour = measuredPitchContour
@@ -481,8 +518,8 @@ class MainViewModel(
             result.onSuccess { eval ->
                 _evaluationState.value = EvaluationUiState.Success(eval)
                 _senseiMood.value = if (eval.score >= 85) "praising" else "correcting"
-                // Save word to vocabulary bank using the phrase captured when evaluation started
-                val resolvedTranslation = phraseAtStart.let { phrase ->
+                // Save word to vocabulary bank
+                val resolvedTranslation = _selectedPhrase.value.let { phrase ->
                     if (phrase.translationRes != 0) {
                         appContext?.getString(phrase.translationRes) ?: phrase.translation
                     } else {
@@ -493,7 +530,7 @@ class MainViewModel(
                     word = targetPhrase,
                     translation = resolvedTranslation,
                     phonetic = eval.phoneticBreakdown,
-                    language = languageAtStart,
+                    language = _targetLanguage.value,
                     pronunciationScore = eval.score.toLong()
                 )
                 val streakOutcome = engagementManager?.recordDailyStreakPractice("pronunciation_coach")
@@ -504,7 +541,7 @@ class MainViewModel(
                 profileState.value?.let { prof ->
                     val earnedXp = if (eval.score >= 85) 50L else 30L
                     val syncedProfile = if (latestStreakLong != null) {
-                        prof.copy(currentStreak = latestStreakLong)
+                        prof.copy(currentStreak = maxOf(prof.currentStreak, latestStreakLong))
                     } else {
                         prof
                     }
@@ -514,11 +551,13 @@ class MainViewModel(
                     operationName = "pronunciation_evaluation",
                     score = eval.score
                 )
+                dailyQuestManager.recordCoachCheck()
+                com.example.widget.DojoWidgetProvider.refreshAll(appContext)
                 engagementManager?.trackEvent(
                     eventName = "pronunciation_practiced",
                     category = "coach",
                     metadata = mapOf(
-                        "language" to languageAtStart,
+                        "language" to _targetLanguage.value,
                         "score" to eval.score,
                         "phrase" to targetPhrase
                     )
@@ -527,7 +566,7 @@ class MainViewModel(
                 if (eval.score >= 85) {
                     engagementManager?.recordPositiveMilestone(
                         milestoneName = "high_score_achieved",
-                        metadata = mapOf("score" to eval.score, "language" to languageAtStart),
+                        metadata = mapOf("score" to eval.score, "language" to _targetLanguage.value),
                         isCelebratory = true,
                         isUserBusy = false,
                         wordsMastered = currentMastered,
@@ -562,7 +601,7 @@ class MainViewModel(
         val currentDialog = _dialogMessages.value
         val activeScenario = _selectedScenario.value
         val userMsg = DialogMessage(
-            id = nextMessageId(),
+            id = "msg_${System.currentTimeMillis()}",
             speaker = activeScenario.userRole,
             text = userMessage,
             isUser = true,
@@ -570,8 +609,7 @@ class MainViewModel(
         )
         _dialogMessages.value = currentDialog + userMsg
 
-        roleplayJob?.cancel()
-        roleplayJob = viewModelScope.launch {
+        viewModelScope.launch {
             _roleplayUiState.value = RoleplayUiState.Thinking
             _senseiMood.value = "thinking"
 
@@ -583,15 +621,12 @@ class MainViewModel(
                 userSpokenMessage = userMessage
             )
 
-            // Ignore stale response if the user switched scenarios while waiting
-            if (_selectedScenario.value.id != activeScenario.id) return@launch
-
             result.onSuccess { turn ->
                 _roleplayUiState.value = RoleplayUiState.Idle
                 _senseiMood.value = turn.senseiMood
 
                 val senseiMsg = DialogMessage(
-                    id = nextMessageId(),
+                    id = "msg_${System.currentTimeMillis() + 1}",
                     speaker = activeScenario.senseiRole,
                     text = turn.senseiReply,
                     phonetic = turn.phoneticGuide,
@@ -620,28 +655,31 @@ class MainViewModel(
 
                 val turnCount = _dialogMessages.value.size
                 engagementManager?.recordSuccessfulCoreOperation("roleplay_turn")
+                dailyQuestManager.recordRoleplayTurn()
+                com.example.widget.DojoWidgetProvider.refreshAll(appContext)
                 engagementManager?.trackEvent(
                     eventName = "roleplay_turn_completed",
                     category = "roleplay",
                     metadata = mapOf(
-                        "scenario" to activeScenario.title,
-                        "language" to activeScenario.language,
+                        "scenario" to _selectedScenario.value.title,
+                        "language" to _selectedScenario.value.language,
                         "turns_count" to turnCount
                     )
                 )
 
                 // Log session if turn count is significant
                 if (turnCount >= 4) {
+                    val realAvgScore = profileState.value?.avgPronunciationScore?.coerceIn(0L, 100L) ?: 0L
                     repository.logSession(
-                        scenarioTitle = activeScenario.title,
-                        language = activeScenario.language,
+                        scenarioTitle = _selectedScenario.value.title,
+                        language = _selectedScenario.value.language,
                         turnsCount = turnCount.toLong(),
-                        avgScore = 88L,
+                        avgScore = realAvgScore,
                         feedbackSummary = turn.accentAndGrammarNote
                     )
                     engagementManager?.recordPositiveMilestone(
                         milestoneName = "roleplay_session_milestone",
-                        metadata = mapOf("scenario" to activeScenario.title, "turns" to turnCount),
+                        metadata = mapOf("scenario" to _selectedScenario.value.title, "turns" to turnCount),
                         isCelebratory = true,
                         isUserBusy = false,
                         wordsMastered = profileState.value?.wordsMastered ?: 0L
@@ -701,13 +739,368 @@ class MainViewModel(
         _currentTab.value = LearningTab.COACH
     }
 
+    fun saveEvaluatedPhraseToVocab(
+        phrase: PracticePhrase,
+        phoneticBreakdown: String,
+        score: Int
+    ) {
+        val cleanedWord = phrase.targetText.trim()
+        if (cleanedWord.isBlank()) return
+        val resolvedTranslation = if (phrase.translationRes != 0) {
+            appContext?.getString(phrase.translationRes) ?: phrase.translation
+        } else {
+            phrase.translation
+        }
+        viewModelScope.launch {
+            repository.addVocabItem(
+                word = cleanedWord,
+                translation = resolvedTranslation,
+                phonetic = phoneticBreakdown.ifBlank { phrase.phonetic },
+                language = _targetLanguage.value,
+                pronunciationScore = score.toLong().coerceIn(0L, 100L),
+                practiceMode = PracticeMode.COACH
+            )
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+        }
+    }
+
+    fun saveRoleplayPhraseToVocab(
+        word: String,
+        phonetic: String,
+        translation: String,
+        language: String
+    ) {
+        val cleanedWord = word.trim()
+        if (cleanedWord.isBlank()) return
+        val resolvedLang = language.ifBlank { _targetLanguage.value }
+        viewModelScope.launch {
+            repository.addVocabItem(
+                word = cleanedWord,
+                translation = translation.trim(),
+                phonetic = phonetic.trim(),
+                language = resolvedLang,
+                pronunciationScore = 60L,
+                practiceMode = PracticeMode.ROLEPLAY
+            )
+            dailyQuestManager.recordVocabProgress(1)
+            _sessionSavedRoleplayWords.value = _sessionSavedRoleplayWords.value + cleanedWord.lowercase()
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+            engagementManager?.trackEvent(
+                eventName = "roleplay_phrase_saved",
+                category = "roleplay",
+                metadata = mapOf("language" to resolvedLang, "word" to cleanedWord)
+            )
+        }
+    }
+
+    fun finishRoleplaySession() {
+        val messages = _dialogMessages.value
+        val userTurns = messages.count { it.isUser }
+        if (userTurns <= 0) return
+        val recap = computeRoleplaySessionRecap(
+            scenario = _selectedScenario.value,
+            messages = messages,
+            sessionSavedWords = _sessionSavedRoleplayWords.value
+        )
+        _roleplaySessionRecap.value = recap
+        _senseiMood.value = "praising"
+        if (userTurns >= 3) {
+            viewModelScope.launch {
+                profileState.value?.let { prof ->
+                    repository.syncLeaderboardEntry(prof, 20L)
+                }
+                engagementManager?.trackEvent(
+                    eventName = "roleplay_session_recap_completed",
+                    category = "roleplay",
+                    metadata = mapOf(
+                        "scenario" to recap.scenarioTitle,
+                        "user_turns" to recap.userTurns,
+                        "saved_words" to recap.savedWordsCount,
+                        "xp_earned" to recap.xpEarned
+                    )
+                )
+            }
+        }
+        com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+    }
+
+    fun dismissRoleplayRecap() {
+        _roleplaySessionRecap.value = null
+    }
+
+    fun retryRoleplayScenario() {
+        initScenario(_selectedScenario.value)
+        engagementManager?.trackEvent(
+            eventName = "roleplay_scenario_retried",
+            category = "roleplay",
+            metadata = mapOf("scenario" to _selectedScenario.value.title)
+        )
+    }
+
+    fun practiceRoleplayPhraseInCoach(
+        word: String,
+        phonetic: String,
+        translation: String,
+        language: String
+    ) {
+        val cleanedWord = word.trim()
+        if (cleanedWord.isBlank()) return
+        val resolvedLang = language.ifBlank { _targetLanguage.value }
+        _targetLanguage.value = resolvedLang
+        val defaultFocus = appContext?.getString(R.string.coach_default_accent_focus)
+            ?: "Vowel & Consonant clarity"
+        _selectedPhrase.value = PracticePhrase(
+            id = "roleplay_${cleanedWord.hashCode()}",
+            targetText = cleanedWord,
+            phonetic = phonetic.trim().ifBlank { cleanedWord },
+            translation = translation.trim(),
+            difficulty = "Roleplay",
+            accentFocus = defaultFocus,
+            accentFocusRes = R.string.coach_default_accent_focus
+        )
+        _evaluationState.value = EvaluationUiState.Idle
+        _currentTab.value = LearningTab.COACH
+        engagementManager?.trackEvent(
+            eventName = "roleplay_phrase_practiced_in_coach",
+            category = "roleplay",
+            metadata = mapOf("language" to resolvedLang, "word" to cleanedWord)
+        )
+    }
+
     fun reviewLocalWordMastery(word: VocabularyWord, remembered: Boolean) {
         viewModelScope.launch {
             repository.recordFlashcardMasteryReview(word, remembered)
+            dailyQuestManager.recordVocabProgress(1)
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
             engagementManager?.trackEvent(
                 eventName = if (remembered) "vocab_flashcard_mastered_step" else "vocab_flashcard_review_flagged",
                 category = "vocab",
                 metadata = mapOf("word" to word.word, "language" to word.language, "prev_level" to word.masteryLevel)
+            )
+        }
+    }
+
+    fun addManualVocabWord(
+        word: String,
+        translation: String,
+        phonetics: String,
+        language: String,
+        masteryLevel: Int = 1
+    ) {
+        val cleanedWord = word.trim()
+        if (cleanedWord.isBlank()) return
+        val resolvedLang = language.trim().ifBlank { _targetLanguage.value }
+        val score = when (masteryLevel.coerceIn(1, 5)) {
+            5 -> 95L
+            4 -> 85L
+            3 -> 72L
+            2 -> 55L
+            else -> 40L
+        }
+        viewModelScope.launch {
+            repository.addVocabItem(
+                word = cleanedWord,
+                translation = translation.trim(),
+                phonetic = phonetics.trim(),
+                language = resolvedLang,
+                pronunciationScore = score,
+                practiceMode = PracticeMode.FLASHCARD
+            )
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+            engagementManager?.trackEvent(
+                eventName = "vocab_manual_word_added",
+                category = "vocab",
+                metadata = mapOf("language" to resolvedLang, "mastery_level" to masteryLevel.coerceIn(1, 5))
+            )
+        }
+    }
+
+    fun updateManualVocabWord(
+        original: VocabularyWord,
+        word: String,
+        translation: String,
+        phonetics: String,
+        language: String,
+        masteryLevel: Int
+    ) {
+        val cleanedWord = word.trim()
+        if (cleanedWord.isBlank()) return
+        val updated = original.copy(
+            word = cleanedWord,
+            translation = translation.trim(),
+            phonetics = phonetics.trim(),
+            language = language.trim().ifBlank { original.language },
+            masteryLevel = masteryLevel.coerceIn(1, 5)
+        )
+        viewModelScope.launch {
+            repository.updateLocalVocabWord(updated)
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+            engagementManager?.trackEvent(
+                eventName = "vocab_manual_word_updated",
+                category = "vocab",
+                metadata = mapOf("language" to updated.language, "mastery_level" to updated.masteryLevel)
+            )
+        }
+    }
+
+    fun deleteManualVocabWord(word: VocabularyWord) {
+        viewModelScope.launch {
+            repository.deleteLocalVocabWord(word)
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+            engagementManager?.trackEvent(
+                eventName = "vocab_manual_word_deleted",
+                category = "vocab",
+                metadata = mapOf("language" to word.language)
+            )
+        }
+    }
+
+    fun recordQuizAnswer(word: VocabularyWord, correct: Boolean) {
+        viewModelScope.launch {
+            repository.recordFlashcardMasteryReview(word, correct)
+            dailyQuestManager.recordVocabProgress(1)
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+            engagementManager?.trackEvent(
+                eventName = if (correct) "vocab_quiz_correct" else "vocab_quiz_missed",
+                category = "vocab",
+                metadata = mapOf("word" to word.word, "language" to word.language)
+            )
+        }
+    }
+
+    fun completeVocabQuiz(
+        totalQuestions: Int,
+        correctCount: Int,
+        earnedXp: Int,
+        isListeningMode: Boolean = false
+    ) {
+        if (totalQuestions <= 0) return
+        val opName = if (isListeningMode) "vocab_listening_quiz" else "vocab_quiz"
+        val eventName = if (isListeningMode) "vocab_listening_quiz_completed" else "vocab_quiz_completed"
+        viewModelScope.launch {
+            val streakOutcome = engagementManager?.recordDailyStreakPractice(opName)
+            val latestStreakLong = streakOutcome?.first?.currentStreak?.toLong()
+            if (latestStreakLong != null) {
+                repository.updateStreak(latestStreakLong)
+            }
+            if (earnedXp > 0) {
+                profileState.value?.let { prof ->
+                    val syncedProfile = if (latestStreakLong != null) {
+                        prof.copy(currentStreak = maxOf(prof.currentStreak, latestStreakLong))
+                    } else {
+                        prof
+                    }
+                    repository.syncLeaderboardEntry(syncedProfile, earnedXp.toLong())
+                }
+            }
+            val accuracyPercent = ((correctCount * 100) / totalQuestions).coerceIn(0, 100)
+            engagementManager?.recordSuccessfulCoreOperation(
+                operationName = opName,
+                score = accuracyPercent
+            )
+            engagementManager?.trackEvent(
+                eventName = eventName,
+                category = "vocab",
+                metadata = mapOf(
+                    "total_questions" to totalQuestions,
+                    "correct_count" to correctCount,
+                    "earned_xp" to earnedXp
+                )
+            )
+        }
+    }
+
+    fun completeListeningSession(listenedCount: Int, earnedXp: Int) {
+        if (listenedCount <= 0) return
+        viewModelScope.launch {
+            dailyQuestManager.recordVocabProgress(listenedCount.coerceAtMost(5))
+            com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+            val streakOutcome = engagementManager?.recordDailyStreakPractice("hands_free_listening")
+            val latestStreakLong = streakOutcome?.first?.currentStreak?.toLong()
+            if (latestStreakLong != null) {
+                repository.updateStreak(latestStreakLong)
+            }
+            if (earnedXp > 0) {
+                profileState.value?.let { prof ->
+                    val syncedProfile = if (latestStreakLong != null) {
+                        prof.copy(currentStreak = maxOf(prof.currentStreak, latestStreakLong))
+                    } else {
+                        prof
+                    }
+                    repository.syncLeaderboardEntry(syncedProfile, earnedXp.toLong())
+                }
+            }
+            engagementManager?.trackEvent(
+                eventName = "hands_free_listening_completed",
+                category = "vocab",
+                metadata = mapOf(
+                    "listened_count" to listenedCount,
+                    "earned_xp" to earnedXp
+                )
+            )
+        }
+    }
+
+    fun claimDailyQuest(questId: String) {
+        val earnedXp = dailyQuestManager.claimQuest(questId)
+        if (earnedXp <= 0) return
+        _senseiMood.value = "praising"
+        com.example.widget.DojoWidgetProvider.refreshAll(appContext)
+        viewModelScope.launch {
+            profileState.value?.let { prof ->
+                repository.syncLeaderboardEntry(prof, earnedXp.toLong())
+            }
+            engagementManager?.trackEvent(
+                eventName = "daily_quest_claimed",
+                category = "league",
+                metadata = mapOf("quest_id" to questId, "earned_xp" to earnedXp)
+            )
+        }
+    }
+
+    fun completeDailyReviewDeck(
+        reviewedCount: Int,
+        rememberedCount: Int,
+        earnedXp: Int
+    ) {
+        if (reviewedCount <= 0) return
+        viewModelScope.launch {
+            val streakOutcome = engagementManager?.recordDailyStreakPractice("daily_vocab_review")
+            val latestStreakLong = streakOutcome?.first?.currentStreak?.toLong()
+            if (latestStreakLong != null) {
+                repository.updateStreak(latestStreakLong)
+            }
+            if (earnedXp > 0) {
+                profileState.value?.let { prof ->
+                    val syncedProfile = if (latestStreakLong != null) {
+                        prof.copy(currentStreak = maxOf(prof.currentStreak, latestStreakLong))
+                    } else {
+                        prof
+                    }
+                    repository.syncLeaderboardEntry(syncedProfile, earnedXp.toLong())
+                }
+            }
+            val accuracyPercent = ((rememberedCount * 100) / reviewedCount).coerceIn(0, 100)
+            engagementManager?.recordSuccessfulCoreOperation(
+                operationName = "daily_vocab_review",
+                score = accuracyPercent
+            )
+            engagementManager?.trackEvent(
+                eventName = "daily_vocab_review_completed",
+                category = "vocab",
+                metadata = mapOf(
+                    "reviewed_count" to reviewedCount,
+                    "remembered_count" to rememberedCount,
+                    "earned_xp" to earnedXp
+                )
+            )
+            engagementManager?.recordPositiveMilestone(
+                milestoneName = "daily_review_deck_completed",
+                metadata = mapOf("reviewed" to reviewedCount, "remembered" to rememberedCount),
+                isCelebratory = true,
+                isUserBusy = false,
+                wordsMastered = profileState.value?.wordsMastered ?: 0L,
+                latestScore = accuracyPercent
             )
         }
     }
@@ -764,6 +1157,8 @@ class MainViewModel(
 
     fun refreshDailyEngagement() {
         engagementManager?.refreshDailyRetentionState()
+        dailyQuestManager.refreshForCurrentDay()
+        com.example.widget.DojoWidgetProvider.refreshAll(appContext)
     }
 
     fun trackStreakDialogOpened(currentStreak: Int) {
@@ -1060,8 +1455,6 @@ class MainViewModel(
                     )
                 )
                 onComplete(true)
-            } catch (ce: CancellationException) {
-                throw ce
             } catch (_: Exception) {
                 onComplete(false)
             } finally {
@@ -1097,6 +1490,71 @@ class MainViewModel(
             category = "retention",
             metadata = mapOf("enabled" to enabled, "hour" to hourOfDay)
         )
+    }
+
+    fun exportVocabularyCsvToUri(
+        context: Context,
+        uri: android.net.Uri,
+        onResult: (Result<Int>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = com.example.data.local.SenseiBackupManager.writeCsvToUri(context, uri)
+            result.onSuccess { count ->
+                engagementManager?.trackEvent(
+                    eventName = "backup_exported",
+                    category = "backup",
+                    metadata = mapOf("format" to "CSV", "words_count" to count)
+                )
+            }
+            onResult(result)
+        }
+    }
+
+    fun exportFullBackupJsonToUri(
+        context: Context,
+        uri: android.net.Uri,
+        onResult: (Result<com.example.data.local.BackupImportSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = com.example.data.local.SenseiBackupManager.writeFullJsonToUri(context, uri)
+            result.onSuccess { summary ->
+                engagementManager?.trackEvent(
+                    eventName = "backup_exported",
+                    category = "backup",
+                    metadata = mapOf(
+                        "format" to "JSON",
+                        "words_count" to summary.wordsImported,
+                        "phrases_count" to summary.phrasesImported,
+                        "scenarios_count" to summary.scenariosImported
+                    )
+                )
+            }
+            onResult(result)
+        }
+    }
+
+    fun importBackupFromUri(
+        context: Context,
+        uri: android.net.Uri,
+        onResult: (Result<com.example.data.local.BackupImportSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = com.example.data.local.SenseiBackupManager.importFromUri(context, uri)
+            result.onSuccess { summary ->
+                com.example.widget.DojoWidgetProvider.refreshAll(context)
+                engagementManager?.trackEvent(
+                    eventName = "backup_imported",
+                    category = "backup",
+                    metadata = mapOf(
+                        "format" to summary.format,
+                        "words_count" to summary.wordsImported,
+                        "phrases_count" to summary.phrasesImported,
+                        "scenarios_count" to summary.scenariosImported
+                    )
+                )
+            }
+            onResult(result)
+        }
     }
 
     fun sharePronunciationMilestone(phraseText: String, phoneticText: String, score: Int) {
@@ -1137,19 +1595,9 @@ class MainViewModel(
         return appContext?.getString(resId) ?: language
     }
 
-    fun updateAuthAndProStatus(isSignedIn: Boolean, isPro: Boolean) {
-        aiSettingsManager?.usageQuotaManager?.updateAuthStatus(
-            isSignedIn = isSignedIn,
-            isPro = isPro
-        )
-        aiSettingsManager?.refreshSettings()
-    }
-
     override fun onCleared() {
         super.onCleared()
         donationBillingManager?.destroy()
-        engagementManager?.destroy()
-        aiSettingsManager?.usageQuotaManager?.destroy()
     }
 
     fun getPhrasesForLanguage(lang: String): List<PracticePhrase> {
@@ -1166,52 +1614,6 @@ class MainViewModel(
     }
 
     companion object {
-        /**
-         * Lazily constructs ViewModel-scoped managers inside [ViewModelProvider.Factory.create]
-         * so configuration changes or re-compositions never allocate orphaned BillingClient
-         * or UsageQuotaManager instances.
-         */
-        fun provideAppFactory(
-            appContext: Context,
-            isFirebaseInitialized: Boolean
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val ctx = appContext.applicationContext
-                val localDb = SenseiLocalDatabase.getInstance(ctx)
-                val repository = SenseiRepository(ctx)
-                val firestoreDb = if (isFirebaseInitialized) {
-                    ctx.getString(R.string.firestore_database_id)
-                        .takeIf { it.isNotBlank() }
-                        ?.let { databaseId ->
-                            runCatching { FirebaseFirestore.getInstance(databaseId) }.getOrNull()
-                        }
-                } else {
-                    null
-                }
-                val usageQuotaManager = UsageQuotaManager(
-                    context = ctx,
-                    firestore = firestoreDb,
-                    currentUserIdProvider = {
-                        if (isFirebaseInitialized) runCatching { Firebase.auth.currentUser?.uid }.getOrNull() else null
-                    }
-                )
-                val aiSettingsManager = AiSettingsManager(ctx, usageQuotaManager)
-                val engagementManager = EngagementManager(ctx)
-                val donationBillingManager = DonationBillingManager(ctx, engagementManager)
-                return MainViewModel(
-                    repository = repository,
-                    engagementManager = engagementManager,
-                    donationBillingManager = donationBillingManager,
-                    aiSettingsManager = aiSettingsManager,
-                    cacheDao = localDb.cachedEvaluationDao(),
-                    appContext = ctx,
-                    customPhraseDao = localDb.customPhraseDao(),
-                    customScenarioDao = localDb.customScenarioDao()
-                ) as T
-            }
-        }
-
         fun provideFactory(
             repository: SenseiRepository,
             engagementManager: EngagementManager? = null,

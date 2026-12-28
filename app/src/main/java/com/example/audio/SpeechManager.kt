@@ -61,8 +61,49 @@ class SpeechManager(
     private val _speakingEpoch = MutableStateFlow(0L)
     val speakingEpoch: StateFlow<Long> = _speakingEpoch.asStateFlow()
 
+    private val audioPrefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val _playbackSpeed = MutableStateFlow(
+        normalizeSpeed(audioPrefs.getFloat(KEY_PLAYBACK_SPEED, DEFAULT_PLAYBACK_SPEED))
+    )
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
     init {
         textToSpeech = TextToSpeech(context.applicationContext, this)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val normalized = normalizeSpeed(speed)
+        _playbackSpeed.value = normalized
+        audioPrefs.edit().putFloat(KEY_PLAYBACK_SPEED, normalized).apply()
+    }
+
+    fun cyclePlaybackSpeed(): Float {
+        val next = nextPlaybackSpeed(_playbackSpeed.value)
+        setPlaybackSpeed(next)
+        return next
+    }
+
+    companion object {
+        private const val PREFS_NAME = "sensei_audio_prefs"
+        private const val KEY_PLAYBACK_SPEED = "tts_playback_speed"
+        const val DEFAULT_PLAYBACK_SPEED = 1.0f
+        val PLAYBACK_SPEEDS = listOf(0.75f, 1.0f, 1.25f)
+
+        fun normalizeSpeed(speed: Float): Float {
+            return PLAYBACK_SPEEDS.minByOrNull { kotlin.math.abs(it - speed) } ?: DEFAULT_PLAYBACK_SPEED
+        }
+
+        fun nextPlaybackSpeed(current: Float): Float {
+            val normalized = normalizeSpeed(current)
+            val idx = PLAYBACK_SPEEDS.indexOf(normalized)
+            return PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.size]
+        }
+
+        fun formatSpeedLabel(speed: Float): String = when (normalizeSpeed(speed)) {
+            0.75f -> "0.75×"
+            1.25f -> "1.25×"
+            else -> "1.0×"
+        }
     }
 
     override fun onInit(status: Int) {
@@ -118,8 +159,9 @@ class SpeechManager(
             _isPlayingRecording.value = false
         }
         setLanguage(language)
-        textToSpeech?.setSpeechRate(if (slow) 0.72f else 1.0f)
-        val rateFactor = if (slow) 1.35f else 1.0f
+        val effectiveRate = if (slow) minOf(_playbackSpeed.value, 0.72f) else _playbackSpeed.value
+        textToSpeech?.setSpeechRate(effectiveRate)
+        val rateFactor = (1.0f / effectiveRate).coerceIn(0.75f, 1.45f)
         val estimatedDuration = ((text.length * 75L) * rateFactor).toLong().coerceIn(1500L, 10000L)
         onSpeakStart(estimatedDuration, text)
         val utteranceId = "sensei_${System.currentTimeMillis()}"
