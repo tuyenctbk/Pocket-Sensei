@@ -12,6 +12,7 @@ import com.example.ai.AiSettingsManager
 import com.example.ai.AiSettingsSnapshot
 import com.example.ai.PronunciationResult
 import com.example.ai.RoleplayTurn
+import com.example.ai.UsageQuotaManager
 import com.example.analytics.DailyQuestManager
 import com.example.analytics.DailyQuestsSnapshot
 import com.example.analytics.DailyStreakState
@@ -27,6 +28,7 @@ import com.example.data.local.CustomScenarioDao
 import com.example.data.local.CustomScenarioEntity
 import com.example.data.local.MasteryDistributionRow
 import com.example.data.local.PracticeMode
+import com.example.data.local.SenseiLocalDatabase
 import com.example.data.local.SpacedRepetitionScheduler
 import com.example.data.local.VocabularyWord
 import com.example.data.local.VocabularyWordWithHistory
@@ -42,6 +44,7 @@ import com.example.notifications.ReminderScheduler
 import com.example.notifications.StreakReminderPreferences
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1595,9 +1598,18 @@ class MainViewModel(
         return appContext?.getString(resId) ?: language
     }
 
+    fun updateAuthAndProStatus(isSignedIn: Boolean, isPro: Boolean) {
+        aiSettingsManager?.usageQuotaManager?.updateAuthStatus(
+            isSignedIn = isSignedIn,
+            isPro = isPro
+        )
+        aiSettingsManager?.refreshSettings()
+    }
+
     override fun onCleared() {
         super.onCleared()
         donationBillingManager?.destroy()
+        aiSettingsManager?.usageQuotaManager?.destroy()
     }
 
     fun getPhrasesForLanguage(lang: String): List<PracticePhrase> {
@@ -1614,6 +1626,44 @@ class MainViewModel(
     }
 
     companion object {
+        fun provideAppFactory(
+            appContext: Context,
+            isFirebaseInitialized: Boolean
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val safeContext = appContext.applicationContext
+                val repository = SenseiRepository(safeContext)
+                val localDb = SenseiLocalDatabase.getInstance(safeContext)
+                val databaseId = safeContext.getString(R.string.firestore_database_id)
+                val firestoreDb = if (isFirebaseInitialized && databaseId.isNotBlank()) {
+                    runCatching { FirebaseFirestore.getInstance(databaseId) }.getOrNull()
+                } else {
+                    null
+                }
+                val usageQuotaManager = UsageQuotaManager(
+                    context = safeContext,
+                    firestore = firestoreDb,
+                    currentUserIdProvider = {
+                        if (isFirebaseInitialized) Firebase.auth.currentUser?.uid else null
+                    }
+                )
+                val aiSettingsManager = AiSettingsManager(safeContext, usageQuotaManager)
+                val engagementManager = EngagementManager(safeContext)
+                val donationBillingManager = DonationBillingManager(safeContext, engagementManager)
+                return MainViewModel(
+                    repository = repository,
+                    engagementManager = engagementManager,
+                    donationBillingManager = donationBillingManager,
+                    aiSettingsManager = aiSettingsManager,
+                    cacheDao = localDb.cachedEvaluationDao(),
+                    appContext = safeContext,
+                    customPhraseDao = localDb.customPhraseDao(),
+                    customScenarioDao = localDb.customScenarioDao()
+                ) as T
+            }
+        }
+
         fun provideFactory(
             repository: SenseiRepository,
             engagementManager: EngagementManager? = null,
