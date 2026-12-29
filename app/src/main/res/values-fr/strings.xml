@@ -216,7 +216,7 @@
     <string name="ai_mode_chip_offline">Hors ligne 0 $</string>
     <string name="ai_mode_chip_byok">Ma clé</string>
     <string name="ai_mode_desc_hybrid">Cache Room + IA cloud gratuite quotidienne, avec repli hors ligne instantané</string>
-    <string name="ai_mode_desc_offline">Analyse phonétique et tonale 100%% locale sans données réseau</string>
+    <string name="ai_mode_desc_offline">Analyse phonétique et tonale 100% locale sans données réseau</string>
     <string name="ai_mode_desc_byok">Coaching IA illimité financé par votre propre clé API Gemini</string>
     <string name="ai_byok_edit_saved">Clé Gemini personnelle enregistrée (Modifier)</string>
     <string name="ai_byok_add_prompt">Utiliser votre clé API Gemini (BYOK)</string>

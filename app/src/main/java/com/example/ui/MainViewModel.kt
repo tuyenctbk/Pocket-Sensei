@@ -45,6 +45,8 @@ import com.example.notifications.StreakReminderPreferences
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,6 +58,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 enum class LearningTab {
     COACH,
@@ -394,6 +397,13 @@ class MainViewModel(
     private val _senseiMood = MutableStateFlow("idle")
     val senseiMood: StateFlow<String> = _senseiMood.asStateFlow()
 
+    private var evaluationJob: Job? = null
+    private var roleplayJob: Job? = null
+    private val messageIdCounter = AtomicLong(0L)
+    private var hasAwardedRoleplayRecapBonus: Boolean = false
+
+    private fun nextMessageId(): String = "msg_${System.currentTimeMillis()}_${messageIdCounter.incrementAndGet()}"
+
     init {
         aiSettingsManager?.let { settingsMgr ->
             viewModelScope.launch {
@@ -446,6 +456,8 @@ class MainViewModel(
     }
 
     fun setTargetLanguage(language: String) {
+        evaluationJob?.cancel()
+        _evaluationState.value = EvaluationUiState.Idle
         _targetLanguage.value = language
         appContext?.let { com.example.ui.screens.OnboardingPreferences.setPreferredLanguage(it, language) }
         engagementManager?.trackEvent("language_changed", "learning", mapOf("language" to language))
@@ -464,6 +476,7 @@ class MainViewModel(
     }
 
     fun selectPhrase(phrase: PracticePhrase) {
+        evaluationJob?.cancel()
         _selectedPhrase.value = phrase
         _evaluationState.value = EvaluationUiState.Idle
     }
@@ -473,12 +486,14 @@ class MainViewModel(
     }
 
     private fun initScenario(scenario: RoleplayScenario) {
+        roleplayJob?.cancel()
+        hasAwardedRoleplayRecapBonus = false
         _selectedScenario.value = scenario
         _roleplayUiState.value = RoleplayUiState.Idle
         _sessionSavedRoleplayWords.value = emptySet()
         _roleplaySessionRecap.value = null
         val initialMsg = DialogMessage(
-            id = "msg_0",
+            id = nextMessageId(),
             speaker = scenario.senseiRole,
             text = scenario.initialMessage,
             phonetic = scenario.initialPhonetic,
@@ -507,12 +522,15 @@ class MainViewModel(
         measuredPitchContour: List<Int>? = null
     ) {
         if (spokenText.isBlank()) return
-        viewModelScope.launch {
+        val languageAtStart = _targetLanguage.value
+        val phraseAtStart = _selectedPhrase.value
+        evaluationJob?.cancel()
+        evaluationJob = viewModelScope.launch {
             _evaluationState.value = EvaluationUiState.Evaluating
             _senseiMood.value = "thinking"
 
             val result = coach.evaluatePronunciation(
-                targetLanguage = _targetLanguage.value,
+                targetLanguage = languageAtStart,
                 promptOrWord = targetPhrase,
                 spokenTranscript = spokenText,
                 measuredPitchContour = measuredPitchContour
@@ -521,8 +539,8 @@ class MainViewModel(
             result.onSuccess { eval ->
                 _evaluationState.value = EvaluationUiState.Success(eval)
                 _senseiMood.value = if (eval.score >= 85) "praising" else "correcting"
-                // Save word to vocabulary bank
-                val resolvedTranslation = _selectedPhrase.value.let { phrase ->
+                // Save word to vocabulary bank using the phrase captured when evaluation started
+                val resolvedTranslation = phraseAtStart.let { phrase ->
                     if (phrase.translationRes != 0) {
                         appContext?.getString(phrase.translationRes) ?: phrase.translation
                     } else {
@@ -533,7 +551,7 @@ class MainViewModel(
                     word = targetPhrase,
                     translation = resolvedTranslation,
                     phonetic = eval.phoneticBreakdown,
-                    language = _targetLanguage.value,
+                    language = languageAtStart,
                     pronunciationScore = eval.score.toLong()
                 )
                 val streakOutcome = engagementManager?.recordDailyStreakPractice("pronunciation_coach")
@@ -560,7 +578,7 @@ class MainViewModel(
                     eventName = "pronunciation_practiced",
                     category = "coach",
                     metadata = mapOf(
-                        "language" to _targetLanguage.value,
+                        "language" to languageAtStart,
                         "score" to eval.score,
                         "phrase" to targetPhrase
                     )
@@ -569,7 +587,7 @@ class MainViewModel(
                 if (eval.score >= 85) {
                     engagementManager?.recordPositiveMilestone(
                         milestoneName = "high_score_achieved",
-                        metadata = mapOf("score" to eval.score, "language" to _targetLanguage.value),
+                        metadata = mapOf("score" to eval.score, "language" to languageAtStart),
                         isCelebratory = true,
                         isUserBusy = false,
                         wordsMastered = currentMastered,
@@ -604,7 +622,7 @@ class MainViewModel(
         val currentDialog = _dialogMessages.value
         val activeScenario = _selectedScenario.value
         val userMsg = DialogMessage(
-            id = "msg_${System.currentTimeMillis()}",
+            id = nextMessageId(),
             speaker = activeScenario.userRole,
             text = userMessage,
             isUser = true,
@@ -612,7 +630,8 @@ class MainViewModel(
         )
         _dialogMessages.value = currentDialog + userMsg
 
-        viewModelScope.launch {
+        roleplayJob?.cancel()
+        roleplayJob = viewModelScope.launch {
             _roleplayUiState.value = RoleplayUiState.Thinking
             _senseiMood.value = "thinking"
 
@@ -624,12 +643,15 @@ class MainViewModel(
                 userSpokenMessage = userMessage
             )
 
+            // Ignore stale response if the user switched scenarios while waiting
+            if (_selectedScenario.value.id != activeScenario.id) return@launch
+
             result.onSuccess { turn ->
                 _roleplayUiState.value = RoleplayUiState.Idle
                 _senseiMood.value = turn.senseiMood
 
                 val senseiMsg = DialogMessage(
-                    id = "msg_${System.currentTimeMillis() + 1}",
+                    id = nextMessageId(),
                     speaker = activeScenario.senseiRole,
                     text = turn.senseiReply,
                     phonetic = turn.phoneticGuide,
@@ -664,8 +686,8 @@ class MainViewModel(
                     eventName = "roleplay_turn_completed",
                     category = "roleplay",
                     metadata = mapOf(
-                        "scenario" to _selectedScenario.value.title,
-                        "language" to _selectedScenario.value.language,
+                        "scenario" to activeScenario.title,
+                        "language" to activeScenario.language,
                         "turns_count" to turnCount
                     )
                 )
@@ -674,15 +696,15 @@ class MainViewModel(
                 if (turnCount >= 4) {
                     val realAvgScore = profileState.value?.avgPronunciationScore?.coerceIn(0L, 100L) ?: 0L
                     repository.logSession(
-                        scenarioTitle = _selectedScenario.value.title,
-                        language = _selectedScenario.value.language,
+                        scenarioTitle = activeScenario.title,
+                        language = activeScenario.language,
                         turnsCount = turnCount.toLong(),
                         avgScore = realAvgScore,
                         feedbackSummary = turn.accentAndGrammarNote
                     )
                     engagementManager?.recordPositiveMilestone(
                         milestoneName = "roleplay_session_milestone",
-                        metadata = mapOf("scenario" to _selectedScenario.value.title, "turns" to turnCount),
+                        metadata = mapOf("scenario" to activeScenario.title, "turns" to turnCount),
                         isCelebratory = true,
                         isUserBusy = false,
                         wordsMastered = profileState.value?.wordsMastered ?: 0L
@@ -705,6 +727,7 @@ class MainViewModel(
     }
 
     fun practiceVocabWord(item: VocabItem) {
+        evaluationJob?.cancel()
         if (item.language.isNotBlank()) {
             _targetLanguage.value = item.language
         }
@@ -725,6 +748,7 @@ class MainViewModel(
     }
 
     fun practiceLocalWord(word: VocabularyWord) {
+        evaluationJob?.cancel()
         _targetLanguage.value = word.language
         val defaultFocus = appContext?.getString(R.string.coach_default_accent_focus)
             ?: "Vowel & Consonant clarity"
@@ -807,7 +831,8 @@ class MainViewModel(
         )
         _roleplaySessionRecap.value = recap
         _senseiMood.value = "praising"
-        if (userTurns >= 3) {
+        if (userTurns >= 3 && !hasAwardedRoleplayRecapBonus) {
+            hasAwardedRoleplayRecapBonus = true
             viewModelScope.launch {
                 profileState.value?.let { prof ->
                     repository.syncLeaderboardEntry(prof, 20L)
@@ -848,6 +873,7 @@ class MainViewModel(
     ) {
         val cleanedWord = word.trim()
         if (cleanedWord.isBlank()) return
+        evaluationJob?.cancel()
         val resolvedLang = language.ifBlank { _targetLanguage.value }
         _targetLanguage.value = resolvedLang
         val defaultFocus = appContext?.getString(R.string.coach_default_accent_focus)
@@ -1458,6 +1484,8 @@ class MainViewModel(
                     )
                 )
                 onComplete(true)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 onComplete(false)
             } finally {
@@ -1609,6 +1637,7 @@ class MainViewModel(
     override fun onCleared() {
         super.onCleared()
         donationBillingManager?.destroy()
+        engagementManager?.destroy()
         aiSettingsManager?.usageQuotaManager?.destroy()
     }
 
@@ -1645,7 +1674,7 @@ class MainViewModel(
                     context = safeContext,
                     firestore = firestoreDb,
                     currentUserIdProvider = {
-                        if (isFirebaseInitialized) Firebase.auth.currentUser?.uid else null
+                        if (isFirebaseInitialized) runCatching { Firebase.auth.currentUser?.uid }.getOrNull() else null
                     }
                 )
                 val aiSettingsManager = AiSettingsManager(safeContext, usageQuotaManager)

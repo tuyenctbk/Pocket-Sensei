@@ -216,7 +216,7 @@
     <string name="ai_mode_chip_offline">ออฟไลน์ $0</string>
     <string name="ai_mode_chip_byok">คีย์ส่วนตัว</string>
     <string name="ai_mode_desc_hybrid">แคช Room + AI คลาวด์ฟรีรายวัน พร้อมสลับออฟไลน์ทันที</string>
-    <string name="ai_mode_desc_offline">เทียบเสียงและระดับเสียงบนอุปกรณ์ 100%% ไม่ใช้เน็ต</string>
+    <string name="ai_mode_desc_offline">เทียบเสียงและระดับเสียงบนอุปกรณ์ 100% ไม่ใช้เน็ต</string>
     <string name="ai_mode_desc_byok">โค้ช AI ไม่จำกัดด้วยคีย์ Gemini API ส่วนตัวของคุณเอง</string>
     <string name="ai_byok_edit_saved">บันทึกคีย์ Gemini ส่วนตัวแล้ว (แก้ไข)</string>
     <string name="ai_byok_add_prompt">ใช้คีย์ Gemini API ของคุณเอง (BYOK)</string>

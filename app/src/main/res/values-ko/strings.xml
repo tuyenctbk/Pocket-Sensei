@@ -216,7 +216,7 @@
     <string name="ai_mode_chip_offline">오프라인 $0</string>
     <string name="ai_mode_chip_byok">내 키</string>
     <string name="ai_mode_desc_hybrid">Room 캐시 + 일일 무료 클라우드 AI 및 즉시 오프라인 전환</string>
-    <string name="ai_mode_desc_offline">데이터 사용 없는 100%% 기기 내 음소·피치 분석</string>
+    <string name="ai_mode_desc_offline">데이터 사용 없는 100% 기기 내 음소·피치 분석</string>
     <string name="ai_mode_desc_byok">개인 Gemini API 키를 사용한 무제한 AI 코칭</string>
     <string name="ai_byok_edit_saved">개인 Gemini 키 저장됨 (수정)</string>
     <string name="ai_byok_add_prompt">개인 Gemini API 키 사용 (BYOK)</string>

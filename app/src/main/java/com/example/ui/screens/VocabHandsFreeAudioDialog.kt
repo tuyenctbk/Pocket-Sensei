@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -145,10 +146,12 @@ internal fun VocabHandsFreeAudioDialog(
 
     BackHandler { finishAndDismiss() }
 
+    val currentLoopEnabled by rememberUpdatedState(loopEnabled)
+
     val safeIndex = currentIndex.coerceIn(0, queue.lastIndex)
     val currentWord = queue[safeIndex]
 
-    LaunchedEffect(isPlaying, safeIndex, queue, repeatSlow, loopEnabled, playCycle) {
+    LaunchedEffect(isPlaying, safeIndex, queue, repeatSlow, playCycle) {
         if (!isPlaying) return@LaunchedEffect
 
         // Beat 1: Play word at chosen speed
@@ -180,7 +183,7 @@ internal fun VocabHandsFreeAudioDialog(
         if (safeIndex + 1 < queue.size) {
             currentIndex = safeIndex + 1
             playCycle++
-        } else if (loopEnabled) {
+        } else if (currentLoopEnabled) {
             currentIndex = 0
             playCycle++
         } else {

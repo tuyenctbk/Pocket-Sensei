@@ -5,25 +5,38 @@ build/
 /build/
 */build/
 
-# IDE & OS
+# IDE, OS & Editor temp files
 *.iml
 .idea/
+.vscode/*
+!.vscode/settings.json
 .DS_Store
+Thumbs.db
 captures/
 .externalNativeBuild/
 .cxx/
+*.swp
+*.swo
+*~
+*.bak
 
-# Local & Secrets
+# Local config, keystores & secrets
 local.properties
 /local.properties
+keystore.properties
+signing.properties
 .env
 .env.*
 !.env.example
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
 !debug.keystore.example
 
-# Build outputs & Logs
+# Build outputs, bundles, mappings & logs
 *.apk
 *.ap_
 *.aab
@@ -33,6 +46,10 @@ local.properties
 *.log
 *-debug.log
 *.hprof
+mapping.txt
+*.mapping
+release/
+app/release/
 
 # Node / Firebase emulator
 node_modules/

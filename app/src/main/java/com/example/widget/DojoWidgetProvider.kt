@@ -40,7 +40,7 @@ class DojoWidgetProvider : AppWidgetProvider() {
                     updateAppWidget(context, appWidgetManager, widgetId, liveSnapshot)
                 }
             } finally {
-                pendingResult.finish()
+                pendingResult?.finish()
             }
         }
     }
