@@ -759,4 +759,16 @@
     <string name="badge_mastery_5">Засвоєно 5</string>
     <string name="badge_mastery_20">Засвоєно 20</string>
     <string name="badge_mastery_50">Засвоєно 50</string>
+
+    <!-- Google Play In-App Updates -->
+    <string name="in_app_update_available_title">Доступне оновлення</string>
+    <string name="in_app_update_available_desc">У Google Play доступна новіша версія.</string>
+    <string name="in_app_update_btn_update">Оновити зараз</string>
+    <string name="in_app_update_downloading">Завантаження оновлення…</string>
+    <string name="in_app_update_downloading_progress">Завантаження оновлення (%1$d%%)…</string>
+    <string name="in_app_update_ready_title">Оновлення готове до встановлення</string>
+    <string name="in_app_update_ready_desc">Перезапустіть застосунок, щоб завершити оновлення.</string>
+    <string name="in_app_update_btn_restart">Перезапустити</string>
+    <string name="in_app_update_btn_dismiss">Закрити</string>
+    <string name="in_app_update_installing">Встановлення оновлення…</string>
 </resources>
